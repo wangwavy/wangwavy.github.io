@@ -75,7 +75,7 @@ window.SITE = {
   // ---- projects, in the order they show ----
   // link is optional. tags show up as [tag] after the name
   projects: [
-    { name: "terminal-portfolio", tags: ["HTML", "CSS", "JS"],
+    { name: "wangwavy.github.io", tags: ["HTML", "CSS", "JS"],
       desc: "This site: a portfolio you can type into, like a terminal.",
       link: "https://github.com/wangwavy/wangwavy.github.io" },
     { name: "wangwavy", tags: ["Python", "GitHub Actions"],
