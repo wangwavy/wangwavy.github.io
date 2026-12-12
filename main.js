@@ -4,7 +4,6 @@
   const S = window.SITE;
   const $ = (s) => document.querySelector(s);
   const out = $("#out"), input = $("#cmd"), form = $("#prompt"), term = $("#term"), chips = $("#chips");
-  const PROMPT = `${S.user}@${S.host}`;
 
   // media queries get checked live, so flipping a setting mid-visit just works
   const prefers = (q) => matchMedia(q).matches;
@@ -74,18 +73,22 @@
   // ---------- uptime and the clock, both on singapore time ----------
   // so a visitor in another timezone still sees my age tick over on my actual birthday
   const TZ = S.timeZone || "Asia/Singapore";
+  const nowFmt = new Intl.DateTimeFormat("en-US", { timeZone: TZ, year: "numeric", month: "numeric", day: "numeric",
+    hour: "numeric", minute: "numeric", second: "numeric", hourCycle: "h23" });
   const today = () => {
-    const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: TZ, year: "numeric", month: "numeric", day: "numeric" })
-      .formatToParts(new Date()).map((x) => [x.type, Number(x.value)]));
-    return [p.year, p.month, p.day];
+    const p = Object.fromEntries(nowFmt.formatToParts(new Date()).map((x) => [x.type, Number(x.value)]));
+    return [p.year, p.month, p.day, p.hour % 24, p.minute, p.second];
   };
+  // years, months and days, then the hours, minutes and seconds into today (counting from midnight,
+  // I don't know what time I was born). minutes and seconds keep two digits so the line doesn't jiggle
   const uptime = () => {
-    const [by, bm, bd] = S.birthday.split("-").map(Number), [ty, tm, td] = today();
+    const [by, bm, bd] = S.birthday.split("-").map(Number), [ty, tm, td, h, mi, sc] = today();
     let y = ty - by, m = tm - bm, d = td - bd;
     if (d < 0) { m -= 1; d += new Date(Date.UTC(ty, tm - 1, 0)).getUTCDate(); }   // borrow last month's days
     if (m < 0) { y -= 1; m += 12; }
     const pl = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
-    return `${pl(y, "year")}, ${pl(m, "month")}, ${pl(d, "day")}`;
+    const two = (n) => String(n).padStart(2, "0");
+    return `${pl(y, "year")}, ${pl(m, "month")}, ${pl(d, "day")}, ${h}h ${two(mi)}m ${two(sc)}s`;
   };
   const clockFmt = new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit", second: "2-digit" });
   const clock = () => clockFmt.format(new Date());
@@ -117,7 +120,8 @@
   const tickLive = () => { for (const [cell, v] of live) if (cell.isConnected) cell.textContent = fillIn(v); };
   // sizes my ascii portrait so it runs the full height of the info next to it, like on my readme.
   // a bigger portrait squeezes the info column, which can wrap lines and make it taller,
-  // so it measures again a few times until the two settle. on a phone they stack, so it skips all this
+  // so it measures again a few times until the two settle. if it can't grow that tall without eating
+  // the info's room, it just sits in the middle of it (the css centres it). on a phone they stack, so it skips all this
   const fitArt = () => {
     art.style.fontSize = "";
     if (getComputedStyle(fetchBox).gridTemplateColumns.split(" ").length < 2) return;
@@ -126,7 +130,7 @@
     const cap = fetchBox.clientWidth * .45 / (widest * .6);   // never let it take more than ~45% of the width
     let limit = cap;
     for (let i = 0, prev = 0; i < 5 && end; i++) {
-      const target = end.getBoundingClientRect().bottom - art.getBoundingClientRect().top;
+      const target = end.getBoundingClientRect().bottom - panel.getBoundingClientRect().top;
       // if a line in the info no longer fits on one row, give it the room back from the portrait
       const spill = panel.scrollWidth - panel.clientWidth;
       if (spill > 1 && prev) limit = Math.min(limit, prev - spill / (widest * .6));
@@ -148,7 +152,8 @@
     help: { desc: "list commands", run: () => {
       const g = el("div", "cmds");
       for (const [name, c] of Object.entries(CMDS)) if (!c.hidden) g.append(cmdLink(name, name), span(c.desc, "dim"));
-      return [line([["Commands", "add"], ["  (tab completes, ↑ ↓ for history)", "dim"]]), g];
+      return [line([["Commands", "add"], ["  (tab completes, ↑ ↓ for history)", "dim"]]), g,
+        line([["A few hidden ones too, if you poke around.", "dim"]])];
     }},
     about: { desc: "who I am", run: () => section("About", [
       ...S.about.map((t) => line(t, "para")),
@@ -216,22 +221,101 @@
       : [line([["No history yet.", "dim"]])] },
     clear: { desc: "clear the screen", run: () => { clearScreen(); return null; }},
     whoami: { hidden: true, run: () => [line("Jia Wang. Student, game developer, automation tinkerer.")] },
-    pwd: { hidden: true, run: () => [line("/home/jia")] },
     date: { hidden: true, run: () => [line(new Date().toString())] },
     echo: { hidden: true, run: (args) => [line(args.join(" "))] },
-    sudo: { hidden: true, run: () => [line([[`${S.user} is not in the sudoers file. This incident will be reported.`, "del"]])] },
-    exit: { hidden: true, run: () => [line([["There's no exit, only ", "dim"], ["contact", "k"], [".", "dim"]])] },
   };
   // clear wipes the output and takes you back to plain wangwavy.github.io, scrolled to the top
   const clearScreen = () => {
     skip?.();
     out.replaceChildren();
     stopFollowing();
+    cd("~");
     if (location.hash) { try { history.replaceState(null, "", location.pathname + location.search); } catch {} }
     scrollTo({ top: 0, behavior: calm() ? "auto" : "smooth" });
   };
   // anything here can be opened straight from a link, like wangwavy.github.io/#projects
   const ROUTES = [...Object.keys(FILES), "github"];
+
+  // ---------- where you are ----------
+  // the title bar, the tab title and the prompt all follow along: open projects and it reads
+  // jia@wang: ~/projects, clear takes it back to ~. (and there's a way to become root, if you know it)
+  const titleEl = $(".title"), ps1 = $(".ps1");
+  let who = S.user, cwd = "~", view = "";
+  const where = () => `${who}@${S.host}: ${view || cwd}`;
+  const ps = () => [span(`${who}@${S.host}`, who === "root" ? "del" : "add"), ":", span(cwd, "v"), who === "root" ? "#" : "$"];
+  const paintWhere = () => {
+    titleEl.textContent = where();
+    document.title = document.hidden ? `${where()} (come back, I'm still here)` : where();   // when you switch tabs
+    ps1.replaceChildren(...ps());
+  };
+  const cd = (path) => { cwd = path; view = ""; paintWhere(); };
+  const look = (file) => { view = file; paintWhere(); };
+  // prints something that didn't come from typing, like the easter eggs below
+  const post = (nodes) => {
+    const blk = el("div", "blk");
+    blk.append(...nodes);
+    out.append(blk);
+    while (out.childElementCount > KEEP) out.firstElementChild.remove();
+    followBlock(blk);
+    if (!calm()) stream(nodes);
+  };
+  const DIRS = Object.values(FILES).filter((f) => f.endsWith("/")).map((f) => f.slice(0, -1));
+  Object.assign(CMDS, {
+    cd: { hidden: true, run: ([to = "~"]) => {
+      const t = to.replace(/^~\/?/, "").replace(/\/+$/, "");
+      if (["..", "-", "/home/" + S.user].includes(t) || to === "~" || to === "~/") { cd("~"); return []; }
+      if (to.startsWith("/")) return [line([[`cd: ${to}: Permission denied. You can look around my home, not my whole computer.`, "del"]])];
+      if (DIRS.includes(t.toLowerCase())) { cd("~/" + t.toLowerCase()); return [line([["Try ", "dim"], ["ls", "k"], [" or ", "dim"], [t.toLowerCase(), "k"], [".", "dim"]])]; }
+      if (Object.values(FILES).includes(t.toLowerCase())) return [line([[`cd: ${to}: Not a directory. Try `, "del"], [`cat ${t}`, "k"]])];
+      return [line([[`cd: ${to}: No such file or directory`, "del"]])];
+    }},
+    pwd: { hidden: true, run: () => [line((who === "root" ? "/root" : "/home/" + S.user) + cwd.slice(1))] },
+    rm: { hidden: true, run: () => [line([["rm: nope. This site took way too many late nights to delete.", "del"]])] },
+    sudo: { hidden: true, run: (args) => who === "root"
+      ? [line([["You're already root. Relax.", "dim"]])]
+      : args[0] === "rm" ? CMDS.rm.run()
+      : [line([[`${S.user} is not in the sudoers file. This incident will be reported.`, "del"]])] },
+    exit: { hidden: true, run: () => {
+      if (who !== "root") return [line([["There's no exit, only ", "dim"], ["contact", "k"], [".", "dim"]])];
+      who = S.user; paintWhere();
+      return [line([["logout. Back to being me.", "dim"]])];
+    }},
+    hack: { hidden: true, run: () => [
+      line([["Connecting to mainframe...", "dim"]]),
+      line([["Bypassing firewall ", "dim"], ["[##########]", "add"], [" 100%", "dim"]]),
+      line([["Access granted.", "add"]]),
+      line([["Just kidding. If you actually want to talk, try ", "dim"], ["contact", "k"], [".", "dim"]]),
+    ]},
+  });
+  // ↑ ↑ ↓ ↓ ← → ← → b a makes you root
+  const KONAMI = ["ArrowUp", "ArrowUp", "ArrowDown", "ArrowDown", "ArrowLeft", "ArrowRight", "ArrowLeft", "ArrowRight", "b", "a"];
+  let kpos = 0;
+  addEventListener("keydown", (e) => {
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    kpos = k === KONAMI[kpos] ? kpos + 1 : k === "ArrowUp" ? (kpos === 2 ? 2 : 1) : 0;
+    if (kpos < KONAMI.length) return;
+    kpos = 0;
+    if (who === "root") return;
+    who = "root"; paintWhere();
+    post([line([["Konami code accepted. You're root now. Don't break anything (", "add"], ["exit", "k"], [" to go back).", "add"]])]);
+  });
+  // the traffic lights do something too
+  const [red, yellow, green] = document.querySelectorAll(".dots i");
+  const win = $("#win");
+  red.onclick = () => {
+    if (!calm()) { win.classList.remove("shake"); void win.offsetWidth; win.classList.add("shake"); }
+    post([line([["Nice try. This window doesn't close.", "dim"]])]);
+  };
+  yellow.onclick = () => post([line([["Can't minimise a portfolio. Scroll down instead?", "dim"]])]);
+  green.onclick = async () => {
+    const d = document;
+    try {
+      if (d.fullscreenElement) { await d.exitFullscreen(); post([line([["Fullscreen off.", "dim"]])]); }
+      else if (d.documentElement.requestFullscreen) { await d.documentElement.requestFullscreen(); post([line([["Fullscreen on. Press Esc or the green dot again to leave.", "dim"]])]); }
+      else throw 0;
+    } catch { post([line([["Your browser won't let me go fullscreen here.", "dim"]])]); }
+  };
+  win.addEventListener("animationend", () => win.classList.remove("shake"));
 
   // ---------- github stats ----------
   // same numbers as my github card. its action refreshes card_stats.json, and I fall back to the
@@ -241,12 +325,24 @@
     return fetch(url, { ...opts, signal }).then((r) => (r.ok ? r.json() : Promise.reject(r.status)));
   };
   const sane = (g) => g && ["repos", "stars", "commits", "followers", "additions", "deletions"].every((k) => Number.isFinite(g[k]));
+  // spamming github used to refetch everything every time. now a good answer is kept for 2 minutes,
+  // and a failed one isn't kept at all, so running it again really does retry
+  let ghKept = null;
+  const githubData = async () => {
+    if (ghKept && Date.now() - ghKept.at < 120000) return ghKept;
+    let g = null, repos = [];
+    try { g = await getJSON(S.githubStatsUrl || `https://raw.githubusercontent.com/${S.handle}/${S.handle}/main/card_stats.json`, { cache: "no-store" }); } catch {}
+    try {
+      repos = await getJSON(`https://api.github.com/users/${S.handle}/repos?sort=pushed&per_page=20`,
+        { headers: { Accept: "application/vnd.github+json" } });
+    } catch {}
+    const live = sane(g), got = { at: Date.now(), live, g: live ? g : S.githubSaved, recent: Array.isArray(repos) ? repos.filter((r) => !r.fork).slice(0, 5) : [] };
+    if (live) ghKept = got;
+    return got;
+  };
   async function githubStats() {
     const n = (x) => Number(x || 0).toLocaleString("en");
-    let g = null;
-    try { g = await getJSON(S.githubStatsUrl || `https://raw.githubusercontent.com/${S.handle}/${S.handle}/main/card_stats.json`, { cache: "no-store" }); } catch {}
-    const live = sane(g);
-    if (!live) g = S.githubSaved;
+    const { live, g, recent } = await githubData();
     const loc = el("span");
     loc.append(span(n(g.additions - g.deletions), "v"), span(" ( "), span(n(g.additions) + "++", "add"),
       span(", "), span(n(g.deletions) + "--", "del"), span(" )"));
@@ -259,17 +355,12 @@
       kv("Lines of Code", loc),
       line([["  " + (live ? `Updated${when}.` : `Live stats didn't load, so these are from${when || " earlier"}. Run github again to retry.`), "dim"]]),
     ];
-    // my most recently pushed public repos, if github's api feels like answering
-    try {
-      const repos = await getJSON(`https://api.github.com/users/${S.handle}/repos?sort=pushed&per_page=20`,
-        { headers: { Accept: "application/vnd.github+json" } });
-      const recent = repos.filter((r) => !r.fork).slice(0, 5);
-      if (recent.length) rows.push(blank(), line([["Recently pushed:", "dim"]]),
-        ...recent.map((r) => line([["> ", "cc"],
-          /^https:\/\/github\.com\//.test(r.html_url) ? link(r.name, r.html_url, "k") : span(r.name, "k"),
-          ...(r.language ? [[` [${r.language}]`, "dim"]] : []),
-          ...(r.description ? [["  " + r.description, ""]] : [])], "indent")));
-    } catch {}
+    // my most recently pushed public repos, if github's api felt like answering
+    if (recent.length) rows.push(blank(), line([["Recently pushed:", "dim"]]),
+      ...recent.map((r) => line([["> ", "cc"],
+        /^https:\/\/github\.com\//.test(r.html_url) ? link(r.name, r.html_url, "k") : span(r.name, "k"),
+        ...(r.language ? [[` [${r.language}]`, "dim"]] : []),
+        ...(r.description ? [["  " + r.description, ""]] : [])], "indent")));
     return section(live ? "GitHub (live)" : "GitHub", rows);
   }
 
@@ -296,6 +387,7 @@
 
   // ---------- running a command ----------
   const hist = [];
+  const KEEP = 40;
   let hpos = 0;
   async function exec(raw, { echo = true, record = true } = {}) {
     const text = raw.trim();
@@ -307,8 +399,10 @@
     if (cmd) mark(name === "clear" ? "" : name);
 
     const blk = el("div", "blk");
-    if (echo) blk.append(line([[PROMPT, "add"], ":", ["~", "v"], "$ ", text], "echo"));
+    if (echo) blk.append(line([...ps(), " ", text], "echo"));
     out.append(blk);
+    // only the last 40 commands stay on screen. spamming used to grow the page forever and slow everything down
+    while (out.childElementCount > KEEP) out.firstElementChild.remove();
     followBlock(blk);
     if (!text) return;
 
@@ -323,12 +417,19 @@
       nodes = await cmd.run(args);
       wait.remove();
       if (nodes === null) return;          // that was clear
-      if (ROUTES.includes(name) && location.hash !== "#" + name) {
-        try { history.replaceState(null, "", "#" + name); } catch {}
+      if (ROUTES.includes(name)) {
+        if (location.hash !== "#" + name) { try { history.replaceState(null, "", "#" + name); } catch {} }
+        // folders move you there, files just show up in the title bar while you read them
+        const f = FILES[name] || name;
+        if (f.endsWith("/")) cd("~/" + f.slice(0, -1)); else look("~/" + f);
       }
     }
     if (!blk.isConnected) return;          // someone cleared the screen while this was loading
     blk.append(...nodes);
+    // pdf viewers are heavy, so when a new cv opens the older ones get swapped for a note
+    if (blk.querySelector(".cvframe")) {
+      for (const f of out.querySelectorAll(".cvframe")) if (!blk.contains(f)) f.replaceWith(line([["  (closed, the newest copy is further down)", "dim"]]));
+    }
     nudge();
     if (!calm()) {
       blk.setAttribute("aria-busy", "true");   // screen readers wait for the finished text
@@ -467,30 +568,38 @@
   // B is how far the bulge sticks out (px): x for the round ends, y for the top/bottom edge.
   const B = { x: 0, vx: 0, y: 0, vy: 0 };
   const over = (v, lo, hi) => v < lo ? v - lo : v > hi ? v - hi : 0;
-  const give = (o, max) => Math.sign(o) * max * (1 - Math.exp(-Math.abs(o) / (max * 3)));   // eases toward max, never past it
+  const give = (o, max) => Math.sign(o) * max * (1 - Math.exp(-Math.abs(o) / (max * 2)));   // eases toward max, never past it
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   // the bulge is its own bit of glass hugging the bar, cut to shape with a clip-path.
   // it sits just under the bar so the highlight pill can slide into it
   const bulge = el("div", "bulge");
   bulge.setAttribute("aria-hidden", "true");
   chips.before(bulge);
+  // plain glass on its own was too faint to see, so it gets a bright rim along its outer edge too
+  // (just the outside, not where it joins the bar)
+  const SVGNS = "http://www.w3.org/2000/svg";
+  const rim = document.createElementNS(SVGNS, "svg"), rimPath = document.createElementNS(SVGNS, "path");
+  rim.setAttribute("class", "bulge-rim"); rim.setAttribute("aria-hidden", "true");
+  rim.append(rimPath);
+  chips.after(rim);
   let bulgeAt = null;                        // the bar's box + corner radius, measured once per bulge
   const paintBar = () => {
     const ax = Math.abs(B.x), ay = Math.abs(B.y);
-    if (ax < .3 && ay < .3) { if (bulgeAt) { bulge.style.display = "none"; bulgeAt = null; } return; }
+    if (ax < .3 && ay < .3) { if (bulgeAt) { bulge.style.display = rim.style.display = "none"; bulgeAt = null; } return; }
     if (!bulgeAt) {
       const r = barRect || chips.getBoundingClientRect();
       bulgeAt = { r, R: Math.min(parseFloat(getComputedStyle(chips).borderTopLeftRadius) || r.height / 2, r.height / 2) };
       bulge.style.display = "block";
     }
     const { r, R } = bulgeAt, H = r.height, f = (n) => n.toFixed(2);
-    let x, y, w, h, path;
+    let x, y, w, h, path, edge;
     if (ax >= ay) {
       // off a round end: the end cap reaches out by e, and only the sliver outside the bar is drawn
       const e = ax, right = B.x > 0;
       w = R + e; h = H; y = r.top; x = right ? r.right - R : r.left - e;
       const X = (n) => f(right ? n : w - n), s1 = right ? 1 : 0, s0 = right ? 0 : 1;
-      path = `M${X(0)},0 H${X(e)} A${R},${R} 0 0 ${s1} ${X(e + R)},${R} V${f(H - R)} A${R},${R} 0 0 ${s1} ${X(e)},${H} H${X(0)} `
+      edge = `M${X(0)},0 H${X(e)} A${R},${R} 0 0 ${s1} ${X(e + R)},${R} V${f(H - R)} A${R},${R} 0 0 ${s1} ${X(e)},${H} H${X(0)}`;
+      path = edge + ` `
         + `A${R},${R} 0 0 ${s0} ${X(R)},${f(H - R)} V${R} A${R},${R} 0 0 ${s0} ${X(0)},0 Z`;
     } else {
       // off the top or bottom: a soft hump under the pill that blends into the flat edge on both sides
@@ -498,9 +607,13 @@
       w = clamp(P.w * 1.6, 40, r.width - 2 * R); h = e + .5;
       x = clamp(r.left + P.x - w / 2, r.left + R, r.right - R - w); y = up ? r.top - e : r.bottom - .5;
       const base = up ? f(h) : "0", peak = up ? "0" : f(h);
-      path = `M0,${base} C${f(w * .32)},${base} ${f(w * .3)},${peak} ${f(w / 2)},${peak} C${f(w * .7)},${peak} ${f(w * .68)},${base} ${f(w)},${base} Z`;
+      edge = `M0,${base} C${f(w * .32)},${base} ${f(w * .3)},${peak} ${f(w / 2)},${peak} C${f(w * .7)},${peak} ${f(w * .68)},${base} ${f(w)},${base}`;
+      path = edge + " Z";
     }
-    bulge.style.cssText = `display:block;transform:translate(${f(x)}px,${f(y)}px);width:${f(w)}px;height:${f(h)}px;clip-path:path("${path}")`;
+    const at = `display:block;transform:translate(${f(x)}px,${f(y)}px);width:${f(w)}px;height:${f(h)}px;`;
+    bulge.style.cssText = at + `clip-path:path("${path}")`;
+    rim.style.cssText = at;
+    rimPath.setAttribute("d", edge);
   };
   const limits = (s) => { const hw = P.w * s / 2 + 4, hh = P.h * s / 2 + 3; return { lx: hw, hx: barW - hw, ly: hh, hy: barH - hh }; };
   const spring = (pos, vel, to, k, c, dt) => { vel += (-k * (pos - to) - c * vel) * dt; return [pos + vel * dt, vel]; };
@@ -530,7 +643,7 @@
     if (mode === "drag" && finger) {
       // stays right under the finger, with just enough lag to feel like it has some weight
       const L = limits(LIFT), o = box(nearest(P.x, P.y));
-      bx = give(over(finger.x, L.lx, L.hx), 16); by = give(over(finger.y, L.ly, L.hy), 12);
+      bx = give(over(finger.x, L.lx, L.hx), 24); by = give(over(finger.y, 0, barH), 16);
       // the glass can go as far as the bar has stretched, so it always stays inside it
       [P.x, P.vx] = spring(P.x, P.vx, clamp(finger.x, L.lx + Math.min(0, B.x), L.hx + Math.max(0, B.x)), 900, 45, dt);
       [P.y, P.vy] = spring(P.y, P.vy, clamp(finger.y, L.ly + Math.min(0, B.y), L.hy + Math.max(0, B.y)), 900, 45, dt);
@@ -685,20 +798,30 @@
   // with a mouse the glass lights up around the cursor: a soft glow inside, and the edge brightens
   // as you get close. no hover on touch screens, so phones skip this.
   if (prefers("(hover: hover) and (pointer: fine)") && !solid()) {
-    const panes = [...document.querySelectorAll(".glass, .win")];
-    let pt = null;
+    const panes = [...document.querySelectorAll(".glass, .win")].map((g) => ({ g, big: g.classList.contains("win"), was: {} }));
+    let pt = null, scrolling = 0;
+    // only touch a value when it actually changed. the main window is huge, and repainting its glow on
+    // every scroll frame (auto-scroll included) was what made spamming commands stutter, so it waits
+    // until the scrolling stops. the bars are small and stay live.
+    const put = (p, k, v) => { if (p.was[k] !== v) { p.was[k] = v; p.g.style.setProperty(k, v); } };
     const glow = afterFrame(() => {
-      for (const g of panes) {
-        if (!pt) { g.style.setProperty("--hl", 0); continue; }
-        const r = g.getBoundingClientRect(), x = pt.x - r.left, y = pt.y - r.top;
+      for (const p of panes) {
+        if (p.big && scrolling) continue;
+        if (!pt) { put(p, "--hl", "0"); continue; }
+        const r = p.g.getBoundingClientRect(), x = pt.x - r.left, y = pt.y - r.top;
         const away = Math.hypot(Math.max(0, -x, x - r.width), Math.max(0, -y, y - r.height));
-        g.style.setProperty("--mx", x + "px"); g.style.setProperty("--my", y + "px");
-        g.style.setProperty("--hl", away > 120 ? 0 : (1 - away / 120).toFixed(2));   // fades in as you get near
+        const hl = away > 120 ? "0" : (1 - away / 120).toFixed(2);   // fades in as you get near
+        put(p, "--hl", hl);
+        if (hl !== "0") { put(p, "--mx", Math.round(x) + "px"); put(p, "--my", Math.round(y) + "px"); }
       }
     });
     addEventListener("pointermove", (e) => { if (e.pointerType !== "touch") { pt = { x: e.clientX, y: e.clientY }; glow(); } }, { passive: true });
     root.addEventListener("pointerleave", () => { pt = null; glow(); });
-    addEventListener("scroll", glow, { passive: true });
+    addEventListener("scroll", () => {
+      clearTimeout(scrolling);
+      scrolling = setTimeout(() => { scrolling = 0; glow(); }, 150);
+      glow();
+    }, { passive: true });
   }
 
   // ---------- liquid glass lensing ----------
@@ -765,8 +888,11 @@
   // background tabs get their timers slowed down, so catch up when the tab comes back too
   const tick = () => { tickLive(); setTimeout(tick, 1000 - (Date.now() % 1000) + 5); };
   setTimeout(tick, 1000 - (Date.now() % 1000) + 5);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) tickLive(); });
-  out.append(line([["Welcome! Type ", "dim"], ["help", "k"], [" and press Enter, or tap a command below.", "dim"]]));
+  document.addEventListener("visibilitychange", () => { paintWhere(); if (!document.hidden) tickLive(); });
+  const [, bm, bd] = S.birthday.split("-").map(Number), [, tm, td] = today();
+  out.append(line([["Welcome! Type ", "dim"], ["help", "k"], [" and press Enter, or tap a command below.", "dim"],
+    ...(bm === tm && bd === td ? [["  (it's my birthday today)", "add"]] : [])]));
+  paintWhere();
   const route = () => { const h = decodeURIComponent(location.hash.slice(1)).toLowerCase(); if (ROUTES.includes(h)) exec(h); };
   route();
   addEventListener("hashchange", route);

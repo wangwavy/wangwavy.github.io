@@ -28,11 +28,15 @@
 html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0; min-height: 100vh; color: var(--ink);
-  /* faint grey dots. without something behind it, the glass just looks like a flat grey box */
-  background: radial-gradient(circle, var(--dot) 1.2px, transparent 1.6px) 0 0 / 22px 22px fixed, var(--bg);
+  background: var(--bg);
   font: 15px/1.65 "JetBrains Mono", "DejaVu Sans Mono", ui-monospace, Menlo, Consolas, monospace;
   padding: clamp(0px, 4vw, 48px) clamp(0px, 4vw, 48px) 0; overflow-x: clip;
 }
+/* the faint grey dots behind the glass. without something behind it, the glass just looks like a flat
+   grey box. they live on their own fixed layer: a "background-attachment: fixed" made the browser
+   repaint the whole page on every scroll, which was a big part of the lag when spamming commands */
+body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background: radial-gradient(circle, var(--dot) 1.2px, transparent 1.6px) 0 0 / 22px 22px; }
 a { color: var(--v); text-underline-offset: 3px; }
 a:hover { color: var(--add); }
 
@@ -91,6 +95,9 @@ a:hover { color: var(--add); }
 .dots { display: flex; gap: 8px; }
 .dots i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; }
 .dots i:nth-child(2) { background: #febc2e; } .dots i:nth-child(3) { background: #28c840; }
+.dots i { cursor: pointer; }   /* they do things, try them */
+.win.shake { animation: shake .4s; }
+@keyframes shake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
 .title { flex: 1; text-align: center; }
 /* sun/moon button. no glass of its own, it just sits on the title bar's */
 .mode {
@@ -107,7 +114,7 @@ a:hover { color: var(--add); }
 .term { padding: clamp(10px, 2.4vw, 22px) clamp(16px, 3.4vw, 32px) clamp(18px, 3vw, 30px); cursor: text; }
 
 /* the neofetch header up top */
-.fetch { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 28px; align-items: start; margin-bottom: 18px; }
+.fetch { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 28px; align-items: center; margin-bottom: 18px; }
 .art { margin: 0; font: inherit; font-size: 12px; line-height: 1.2; color: var(--ink); white-space: pre; }
 .panel { font-size: 14px; }
 .rule.head { font-weight: 700; }
@@ -133,7 +140,8 @@ a:hover { color: var(--add); }
 
 /* command output */
 #out { white-space: normal; }
-.blk { margin: 0 0 14px; }
+/* blocks scrolled out of view skip drawing until you scroll back, so a long session stays smooth */
+.blk { margin: 0 0 14px; content-visibility: auto; contain-intrinsic-size: auto 160px; }
 .cvframe { display: block; width: 100%; max-width: 900px; height: min(80vh, 1100px); margin: 10px 0 4px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
 .ln { white-space: pre-wrap; overflow-wrap: anywhere; }
 .echo { color: var(--ink); }
@@ -193,9 +201,11 @@ a:hover { color: var(--add); }
 /* the bit of glass that bulges out of the bar when you pull the pill past its edge. main.js shapes it */
 .bulge {
   position: fixed; left: 0; top: 0; z-index: 10; display: none; pointer-events: none;
-  background: var(--glass);
+  background: linear-gradient(var(--sheen), var(--sheen)), var(--glass);
   -webkit-backdrop-filter: blur(8px) saturate(1.5) brightness(1.04); backdrop-filter: blur(8px) saturate(1.5) brightness(1.04);
 }
+.bulge-rim { position: fixed; left: 0; top: 0; z-index: 11; display: none; pointer-events: none; overflow: visible; }
+.bulge-rim path { fill: none; stroke: var(--rim-hi); stroke-width: 1.2; stroke-linecap: round; filter: drop-shadow(0 2px 4px rgb(0 0 0 / .25)); }
 .thumb.lift {
   background: radial-gradient(120% 90% at 50% 0%, var(--sheen), transparent 60%), var(--lift);
   box-shadow: inset 0 1px 2px var(--rim-hi), inset 0 -1px 2px var(--rim-lo), inset 0 0 14px var(--glow), 0 8px 22px rgb(0 0 0 / .22);
@@ -225,7 +235,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--add); outline-o
   .glass, .win, .glass.lens, .bulge { background: var(--surface) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
   .glass::after, .win::after { display: none; }
   .thumb, .thumb.lift { background: var(--fill-on); box-shadow: none; }
-  body { background: var(--bg); }
+  body::before { display: none; }
   .edge { display: none; }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
