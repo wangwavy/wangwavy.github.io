@@ -12,7 +12,8 @@
   --win: rgb(22 27 34 / .55); --dot: rgb(240 246 252 / .11);
   --glass: rgb(40 46 56 / .38); --rim-hi: rgb(255 255 255 / .2); --rim-mid: rgb(255 255 255 / .09); --rim-lo: rgb(255 255 255 / .04);
   --glow: rgb(255 255 255 / .045); --sheen: rgb(255 255 255 / .05); --lift: rgb(255 255 255 / .13); --hover: rgb(255 255 255 / .09); --rim-glow: rgb(255 255 255 / .6);
-  --rba: .55;   /* how strong the rainbow at the glass edges is */
+  /* what the drag lens sees under it: the page, the bar's fill and the bar's edge */
+  --lens-bg: #0d1117; --lens-fill: #20262e; --lens-rim: rgb(255 255 255 / .16);
 }
 :root[data-theme=light] {
   color-scheme: light;
@@ -23,7 +24,7 @@
   --win: rgb(255 255 255 / .55); --dot: rgb(31 35 40 / .13);
   --glass: rgb(255 255 255 / .42); --rim-hi: rgb(255 255 255 / .6); --rim-mid: rgb(255 255 255 / .3); --rim-lo: rgb(0 0 0 / .05);
   --glow: rgb(255 255 255 / .28); --sheen: rgb(255 255 255 / .22); --lift: rgb(255 255 255 / .6); --hover: rgb(255 255 255 / .55); --rim-glow: rgb(255 255 255 / 1);
-  --rba: .7;
+  --lens-bg: #f2f2f7; --lens-fill: #fdfdff; --lens-rim: rgb(0 0 0 / .1);
 }
 
 * { box-sizing: border-box; min-width: 0; }
@@ -76,16 +77,11 @@ a:hover { color: var(--add); }
     radial-gradient(220px circle at var(--mx) var(--my), color-mix(in srgb, var(--hover) calc(var(--hl) * 100%), transparent), transparent 70%),
     linear-gradient(180deg, var(--sheen), transparent 50%);
 }
-/* the title bar is a capsule like the bottom bar, so it gets the rainbow at its round ends too */
-.bar::before {
-  background:
-    radial-gradient(140px circle at var(--mx) var(--my), color-mix(in srgb, var(--rim-glow) calc(var(--hl) * 100%), transparent), transparent 70%),
-    linear-gradient(90deg, hsl(275 90% 72% / var(--rba)), hsl(220 95% 68% / var(--rba)) 6px, hsl(185 90% 60% / var(--rba)) 12px,
-      hsl(130 80% 62% / var(--rba)) 18px, hsl(50 95% 62% / var(--rba)) 24px, hsl(0 90% 68% / var(--rba)) 28px, transparent 34px,
-      transparent calc(100% - 34px), hsl(0 90% 68% / var(--rba)) calc(100% - 28px), hsl(50 95% 62% / var(--rba)) calc(100% - 24px),
-      hsl(130 80% 62% / var(--rba)) calc(100% - 18px), hsl(185 90% 60% / var(--rba)) calc(100% - 12px), hsl(220 95% 68% / var(--rba)) calc(100% - 6px), hsl(275 90% 72% / var(--rba))),
-    linear-gradient(135deg, var(--rim-hi), transparent 22%, transparent 74%, var(--rim-mid));
+/* when webgl draws the rim light (main.js), the css rim steps aside and only the mouse glow stays */
+.fx-bar .bar::before {
+  background: radial-gradient(140px circle at var(--mx) var(--my), color-mix(in srgb, var(--rim-glow) calc(var(--hl) * 100%), transparent), transparent 70%);
 }
+.barfx { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; border-radius: inherit; }
 .win::after { background: radial-gradient(320px circle at var(--mx) var(--my), color-mix(in srgb, var(--hover) calc(var(--hl) * 70%), transparent), transparent 70%); }
 
 /* the main window, also glass, sitting on the dots */
@@ -225,7 +221,14 @@ a:hover { color: var(--add); }
 .bg-rim path { fill: none; }
 .bg-rim .glowp { stroke: var(--glow); stroke-width: 22; }
 .bg-rim .rimp { stroke: url(#bgRim); stroke-width: 2.4; }
-.bg-rim .rainbow { stroke: url(#bgRainbow); stroke-width: 2.6; }
+.fx-chips .bg-rim { display: none; }
+/* the webgl light and drag lens for the bottom bar, in the same box as the bar's glass but above the buttons */
+.glassfx {
+  --m: 40px; position: fixed; z-index: 11; pointer-events: none; left: 50%; transform: translateX(-50%);
+  bottom: calc(12px + env(safe-area-inset-bottom) - var(--m));
+  width: calc(min(1040px, 100vw - 24px) + 2 * var(--m)); height: calc(var(--bar-h, 56px) + 2 * var(--m));
+}
+.glassfx canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .thumb.lift {
   background: radial-gradient(120% 90% at 50% 0%, var(--sheen), transparent 60%), var(--lift);
   box-shadow: inset 0 1px 2px var(--rim-hi), inset 0 -1px 2px var(--rim-lo), inset 0 0 14px var(--glow), 0 8px 22px rgb(0 0 0 / .22);
@@ -257,7 +260,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--add); outline-o
   .thumb, .thumb.lift { background: var(--fill-on); box-shadow: none; }
   body::before { display: none; }
   .edge { display: none; }
-  .bg-rim .rainbow, .bg-rim .glowp { display: none; }
+  .bg-rim .glowp, .glassfx, .barfx { display: none; }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .glass, .win { background: var(--surface); }

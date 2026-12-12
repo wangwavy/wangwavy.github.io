@@ -622,21 +622,19 @@
   shadow.innerHTML = `<defs><filter id="bgSh" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="13"/><feOffset dy="8"/></filter>
     <mask id="bgMask" maskUnits="userSpaceOnUse" x="-200" y="-200" width="4000" height="1000"><rect x="-200" y="-200" width="4000" height="1000" fill="#fff"/><path fill="#000"/></mask></defs>
     <path class="sh" filter="url(#bgSh)" mask="url(#bgMask)"/>`;
-  // rim: bright top-left fading out along the sides, a soft inner glow, and a thin rainbow at the round
-  // ends where the glass bends light the most
+  // rim: bright top-left fading out along the sides and a soft inner glow. only used when webgl isn't
+  // there, otherwise the webgl light further down draws the rim
   rim.innerHTML = `<defs><linearGradient id="bgRim" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" style="stop-color:var(--rim-hi)"/><stop offset=".22" style="stop-color:var(--rim-hi);stop-opacity:0"/>
       <stop offset=".74" style="stop-color:var(--rim-mid);stop-opacity:0"/><stop offset="1" style="stop-color:var(--rim-mid)"/></linearGradient>
-    <linearGradient id="bgRainbow" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="1" y2="0"></linearGradient>
     <filter id="bgGlow" x="-10%" y="-50%" width="120%" height="200%"><feGaussianBlur stdDeviation="6"/></filter></defs>
-    <path class="glowp" filter="url(#bgGlow)"/><path class="rimp"/><path class="rainbow"/>`;
+    <path class="glowp" filter="url(#bgGlow)"/><path class="rimp"/>`;
   glassBox.append(shadow, shell, rim);
   chips.before(glassBox);
   const paths = [...shadow.querySelectorAll("path"), ...rim.querySelectorAll("path")];
-  const rainbow = rim.querySelector("#bgRainbow");
   // the bar's outline as a ring of points, measured once per resize. straight edges get a point every
   // 6px so a bump anywhere along them stays smooth
-  let ring = [], restD = "", R = 0, SIG = 40;
+  let ring = [], restD = "", R = 0, SIG = 40, fx = null;
   const outline = () => {
     const W = barW, H = barH;
     R = Math.min(parseFloat(getComputedStyle(chips).borderTopLeftRadius) || H / 2, H / 2, W / 2);
@@ -650,13 +648,8 @@
     const a = (x, y) => `A${R},${R} 0 0 1 ${M + x},${M + y}`;
     restD = `M${M + R},${M} H${M + W - R} ${a(W, R)} V${M + H - R} ${a(W - R, H)} H${M + R} ${a(0, H - R)} V${M + R} ${a(R, 0)} Z`;
     glassBox.style.setProperty("--bar-h", H + "px");
-    // rainbow runs in from each round end, violet at the very tip through to red, then clear
-    rainbow.setAttribute("x1", M); rainbow.setAttribute("x2", M + W);
-    const hues = ["275 90% 72%", "220 95% 68%", "185 90% 60%", "130 80% 62%", "50 95% 62%", "0 90% 68%"];
-    const reach = Math.min(R * 1.5, W / 4) / W, stop = (o, c, op) => `<stop offset="${o.toFixed(4)}" style="stop-color:${c ? `hsl(${c})` : "#fff"};stop-opacity:${op}"/>`;
-    rainbow.innerHTML = [...hues.map((h, i) => stop(reach * i / hues.length, h, "var(--rba)")), stop(reach, "", 0), stop(1 - reach, "", 0),
-      ...hues.slice().reverse().map((h, i) => stop(1 - reach + reach * (i + 1) / hues.length, h, "var(--rba)"))].join("");
     shapeOn = true; paintShape();
+    fx?.layout();
   };
   // nearest point on the edge, for working out where a pull grabs the bar
   const grab = (x, y) => { let best = ring[0], bd = Infinity; for (const p of ring) { const d = (p[0] - x) ** 2 + (p[1] - y) ** 2; if (d < bd) { bd = d; best = p; } } C.x = best[0]; C.y = best[1]; };
@@ -679,6 +672,183 @@
     }).join("L") + "Z");
   };
   const paintBar = paintShape;
+  // ---------- liquid glass light (webgl) ----------
+  // the light on the glass is drawn with webgl, so it works on phones too (safari can't run svg
+  // filters on what's behind an element, webgl doesn't care). it does three things, the same way apple's
+  // glass does: a soft shine all round the rim, a brighter glare on the curves facing the light (top-left
+  // and bottom-right), and a thin dark line right at the very edge.
+  // while you hold or drag the highlight it lifts into a lens that really bends what's under it: the
+  // middle magnifies the bar, the rim pulls the picture in like a thick drop of glass, and red, green
+  // and blue bend by slightly different amounts. that split is the rainbow you see at the rim, it's
+  // the light doing it, not a painted gradient.
+  // the refraction, glare and dark edge maths follows Charles Yin's Liquid Glass Studio
+  // (github.com/iyinchao/liquid-glass-studio, MIT licence, (c) 2024 Charles Yin). I rewrote it for webgl1
+  // so it runs on older phones and only draws the bits this site needs.
+  const FX_FRAG = `precision highp float;
+uniform vec2 uRes; uniform float uDpr;
+uniform vec2 uBc, uBh; uniform float uBr;
+uniform vec2 uWB, uWC; uniform float uWS;
+uniform float uLa; uniform vec2 uLc, uLh; uniform float uZoom, uThick, uDist;
+uniform sampler2D uTex; uniform vec2 uTexSize;
+uniform vec2 uLight; uniform float uShine, uGlare, uDark, uShadow;
+float rr(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
+vec2 unwarp(vec2 p) {
+  if (uWS <= 0.0) return p;
+  float s2 = uWS * uWS; vec2 x = p;
+  for (int i = 0; i < 3; i++) { vec2 d = x - uWC; x = p - uWB * exp(-dot(d, d) / s2); }
+  return x;
+}
+float barD(vec2 p) { return rr(unwarp(p) - uBc, uBh, uBr); }
+float lensD(vec2 p) { return rr(p - uLc, uLh, uLh.y); }
+vec2 barN(vec2 p) { vec2 e = vec2(0.5, 0.0); return normalize(vec2(barD(p + e) - barD(p - e), barD(p + e.yx) - barD(p - e.yx)) + 1e-6); }
+vec2 lensN(vec2 p) { vec2 e = vec2(0.5, 0.0); return normalize(vec2(lensD(p + e) - lensD(p - e), lensD(p + e.yx) - lensD(p - e.yx)) + 1e-6); }
+// shine + glare + dark hairline for one colour channel. d is px from the edge (negative inside)
+vec2 rim(float d, vec2 n) {
+  float band = min(pow(max(1.2 + d * 0.185, 0.0), 5.0), 1.0);
+  float a = dot(n, uLight);
+  float g = clamp(pow(a * a, 2.2) * 1.1 * (a < 0.0 ? 0.8 : 1.0), 0.0, 1.0);
+  float light = band * (uShine + g * uGlare);
+  float across = acos(clamp(2.0 * a * a - 1.0, -1.0, 1.0)) / 3.14159;
+  float dark = uDark * (1.0 - smoothstep(0.25, 0.75, across)) * (1.0 - smoothstep(0.6, 1.4, -d));
+  float cover = clamp(0.5 - d * uDpr, 0.0, 1.0);
+  return vec2(light, dark) * cover;
+}
+// premultiplied white light over a black hairline, red and blue nudged apart a touch
+vec4 rimRGB(float d, vec2 n, float k) {
+  vec2 r = rim(d + k, n), g = rim(d, n), b = rim(d - k, n);
+  vec3 light = vec3(r.x, g.x, b.x);
+  float dark = g.y, l = max(light.r, max(light.g, light.b));
+  return vec4(light, l + dark * (1.0 - l));
+}
+vec3 lensColor(vec2 p, float d) {
+  vec2 n = lensN(p);
+  float inside = -d;
+  float x = clamp(1.0 - inside / uThick, 0.0, 1.0);
+  float ti = asin(x * x), tt = asin(sin(ti) / 1.4);
+  float edge = inside < uThick ? -tan(tt - ti) : 0.0;
+  vec2 off = n * edge * uDist, base = uLc + (p - uLc) / uZoom;
+  vec3 c = vec3(texture2D(uTex, (base + off * 1.2) / uTexSize).r,
+                texture2D(uTex, (base + off) / uTexSize).g,
+                texture2D(uTex, (base + off * 0.8) / uTexSize).b);
+  vec4 l = rimRGB(d, n, 0.3);
+  return c * (1.0 - l.a) + l.rgb;
+}
+void main() {
+  vec2 p = vec2(gl_FragCoord.x, uRes.y * uDpr - gl_FragCoord.y) / uDpr;
+  vec4 o = vec4(0.0);
+  float db = barD(p);
+  if (abs(db) < 6.0) o = rimRGB(db, barN(p), 0.12);
+  if (uLa > 0.0) {
+    float dl = lensD(p);
+    float sh = uShadow * (1.0 - smoothstep(-6.0, 12.0, lensD(p - vec2(0.0, 5.0)))) * uLa;
+    o = o * (1.0 - sh) + vec4(0.0, 0.0, 0.0, sh);
+    if (dl < 1.0) {
+      float a = clamp(0.5 - dl * uDpr, 0.0, 1.0) * uLa;
+      o = vec4(lensColor(p, dl) * a, a) + o * (1.0 - a);
+    }
+  }
+  gl_FragColor = o;
+}`;
+  // sets up one canvas. returns null if webgl isn't there, and the css glass stays as it was
+  const glassGL = (canvas) => {
+    const gl = canvas.getContext("webgl", { premultipliedAlpha: true, antialias: false, alpha: true });
+    if (!gl) return null;
+    const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null; };
+    const vs = sh(gl.VERTEX_SHADER, "attribute vec2 a; void main() { gl_Position = vec4(a, 0.0, 1.0); }"), fs = sh(gl.FRAGMENT_SHADER, FX_FRAG);
+    if (!vs || !fs) return null;
+    const pr = gl.createProgram(); gl.attachShader(pr, vs); gl.attachShader(pr, fs); gl.bindAttribLocation(pr, 0, "a"); gl.linkProgram(pr);
+    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) return null;
+    gl.useProgram(pr);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    const U = {}, u = (k) => (U[k] ??= gl.getUniformLocation(pr, k));
+    const set = (k, ...v) => gl["uniform" + v.length + "f"](u(k), ...v);
+    let tex = null;
+    const setTex = (src) => {
+      tex ||= gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    };
+    // fits the canvas to its box, returns the px ratio used
+    const size = (w, h, cap = 2) => {
+      const dpr = Math.min(cap, devicePixelRatio || 1), W = Math.round(w * dpr), H = Math.round(h * dpr);
+      if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+      gl.viewport(0, 0, W, H); set("uRes", w, h); set("uDpr", dpr);
+      return dpr;
+    };
+    const draw = () => { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLES, 0, 3); };
+    const light = () => {
+      const lightMode = document.documentElement.dataset.theme === "light";
+      // light comes from the top-left. in light mode the white shine barely shows on white glass, so the
+      // dark hairline does more of the work there
+      set("uLight", -Math.SQRT1_2, -Math.SQRT1_2);
+      set("uShine", lightMode ? .3 : .16); set("uGlare", lightMode ? 1 : .8); set("uDark", lightMode ? .22 : .5); set("uShadow", lightMode ? .13 : .3);
+    };
+    canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); canvas.remove(); });
+    return { gl, set, setTex, size, draw, light };
+  };
+
+  // the bottom bar's light and the drag lens share one canvas, sat just above the buttons.
+  // Lm is how far the highlight has lifted into a lens (0 resting, 1 fully lifted)
+  let Lm = 0, Lv = 0, sqx = 1, sqy = 1;
+  const makeFx = () => {
+    if (solid()) return null;
+    const fxBox = el("div", "glassfx"), cv = document.createElement("canvas");
+    fxBox.setAttribute("aria-hidden", "true"); fxBox.append(cv);
+    const g = glassGL(cv);
+    if (!g) return null;
+    chips.after(fxBox);
+    document.documentElement.classList.add("fx-chips");
+    // the lens needs a picture of what's under it to bend, so I draw the bar into a hidden canvas once
+    // per resize: the bar's fill and edge, and every label in the tint colour like apple's tab lens
+    const tc = document.createElement("canvas");
+    let LW = 0, LH = 0, dpr = 1, W = 0, H = 0;
+    const texture = () => {
+      if (!barW) return;
+      tc.width = Math.round(W * dpr); tc.height = Math.round(H * dpr);
+      const c = tc.getContext("2d"), cs = getComputedStyle(document.documentElement), v = (k) => cs.getPropertyValue(k).trim();
+      c.scale(dpr, dpr);
+      c.fillStyle = v("--lens-bg"); c.fillRect(0, 0, W, H);
+      c.beginPath(); c.roundRect ? c.roundRect(M + .5, M + .5, barW - 1, barH - 1, R) : c.rect(M, M, barW, barH);
+      c.fillStyle = v("--lens-fill"); c.fill();
+      c.lineWidth = 1; c.strokeStyle = v("--lens-rim"); c.stroke();
+      const bs = getComputedStyle(BTNS[0]);
+      c.font = `700 ${bs.fontSize} ${bs.fontFamily}`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = v("--tint");
+      for (const o of boxes) c.fillText(o.b.textContent, M + o.x, M + o.y + .5);
+      g.setTex(tc); g.set("uTexSize", W, H);
+    };
+    const draw = () => {
+      if (!barW) return;
+      const on = Math.hypot(B.x, B.y) >= .3;
+      g.set("uWB", B.x, B.y); g.set("uWC", M + C.x, M + C.y); g.set("uWS", on ? SIG : 0);
+      const e = clamp(Lm, 0, 1.2), la = clamp(Lm * 2.5, 0, 1);
+      g.set("uLa", P.shown ? la : 0);
+      if (la > 0) {
+        // grows out of the resting pill into the full lens, and keeps the little squash while it moves
+        const lw = (P.w * P.s + (LW - P.w * P.s) * e) * sqx, lh = (P.h * P.s + (LH - P.h * P.s) * e) * sqy;
+        g.set("uLc", M + P.x, M + P.y); g.set("uLh", lw / 2, lh / 2);
+      }
+      g.draw();
+    };
+    const layout = () => {
+      W = barW + 2 * M; H = barH + 2 * M;
+      fxBox.style.setProperty("--bar-h", barH + "px");
+      dpr = g.size(W, H);
+      // sized off one button (the bar is two rows on a phone): a bit taller than a row of the bar so it
+      // pokes out top and bottom like the app store's, and a bit wider than the widest button
+      const bh = Math.max(...boxes.map((o) => o.h)), bw = Math.max(...boxes.map((o) => o.w));
+      LH = Math.round((bh + 12) * 1.18); LW = Math.round(Math.max(LH * 1.45, bw + 22));
+      g.set("uBc", M + barW / 2, M + barH / 2); g.set("uBh", barW / 2, barH / 2); g.set("uBr", R);
+      g.set("uThick", LH * .3); g.set("uDist", LH * .42); g.set("uZoom", 1.12);
+      g.light(); texture(); draw();
+    };
+    return { layout, draw, texture, light: g.light };
+  };
+  fx = makeFx();
+  document.fonts?.ready.then(() => { if (barW) fx?.texture(); fx?.draw(); });
   const limits = (s) => { const hw = P.w * s / 2 + 4, hh = P.h * s / 2 + 3; return { lx: hw, hx: barW - hw, ly: hh, hy: barH - hh }; };
   const spring = (pos, vel, to, k, c, dt) => { vel += (-k * (pos - to) - c * vel) * dt; return [pos + vel * dt, vel]; };
   const kick = () => { if (!raf) { last = performance.now(); raf = requestAnimationFrame(step); } };
@@ -691,8 +861,11 @@
     thumb.style.width = P.w + "px"; thumb.style.height = P.h + "px";
     thumb.style.transform = `translate(${(P.x - P.w / 2).toFixed(2)}px, ${(P.y - P.h / 2).toFixed(2)}px) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
     thumb.classList.toggle("on", P.shown);
-    // labels swell a little as the glass passes over them, like looking through a lens
-    const lifted = (mode === "drag" || mode === "coast") && !calm();
+    sqx = sx / P.s; sqy = sy / P.s;
+    // with webgl the lens takes over from the plain pill as it lifts
+    if (fx) thumb.style.opacity = P.shown ? String(1 - clamp(Lm * 2.5, 0, 1)) : "";
+    // without webgl, labels swell a little as the glass passes over them instead
+    const lifted = !fx && (mode === "drag" || mode === "coast") && !calm();
     for (const o of boxes) {
       const over = lifted ? Math.max(0, 1 - Math.abs(o.x - P.x) / o.w) * Math.max(0, 1 - Math.abs(o.y - P.y) / o.h) : 0;
       const s = Math.round(over * 140) / 1000;
@@ -744,6 +917,8 @@
       }
     }
     [P.s, P.vs] = spring(P.s, P.vs, sTo, 500, 30, dt);
+    const lTo = fx && (mode === "press" || mode === "drag" || mode === "coast") ? 1 : 0;
+    [Lm, Lv] = spring(Lm, Lv, lTo, 420, 30, dt); if (Lm < 0) Lm = Lv = 0;
     if (calm()) bx = by = 0;
     // springs back with a little wobble, but never swings through to bulge out the opposite side
     const sx = Math.sign(B.x), sy = Math.sign(B.y);
@@ -751,17 +926,17 @@
     [B.y, B.vy] = spring(B.y, B.vy, by, 520, 26, dt);
     if (sx && Math.sign(B.x) === -sx) B.x = B.vx = 0;
     if (sy && Math.sign(B.y) === -sy) B.y = B.vy = 0;
-    paint(); paintBar();
+    paint(); paintBar(); fx?.draw();
     // stop the loop once it's settled (also while a finger is just resting on a button)
     const o = goal && box(goal);
     const settled = (mode === "rest" || mode === "press")
       && (!o || (Math.abs(o.x - P.x) < .3 && Math.abs(o.y - P.y) < .3 && Math.abs(P.vx) < 5 && Math.abs(P.vy) < 5))
-      && Math.abs(P.s - sTo) < .002 && Math.abs(P.vs) < .01
+      && Math.abs(P.s - sTo) < .002 && Math.abs(P.vs) < .01 && Math.abs(Lm - lTo) < .002 && Math.abs(Lv) < .01
       && Math.abs(B.x) + Math.abs(B.y) < .05 && Math.abs(B.vx) + Math.abs(B.vy) < 1;
     if (!settled) { raf = requestAnimationFrame(step); return; }
     raf = 0;
     if (o) { P.x = o.x; P.y = o.y; P.vx = P.vy = 0; }
-    P.s = sTo; P.vs = 0; B.x = B.y = B.vx = B.vy = 0; paint(); paintBar();
+    P.s = sTo; P.vs = 0; Lm = lTo; Lv = 0; B.x = B.y = B.vx = B.vy = 0; paint(); paintBar(); fx?.draw();
   }
 
   // puts the glass on a button: glides there if it's already showing, otherwise just appears
@@ -770,12 +945,12 @@
     for (const x of BTNS) x.setAttribute("aria-current", x === b ? "true" : "false");
     if (mode !== "rest") return;             // mid-gesture, the gesture decides where it goes
     goal = b;
-    if (!b) { P.shown = false; paint(); return; }
-    if (!P.shown || calm()) { jump(b); P.shown = true; paint(); if (calm()) return; }
+    if (!b) { P.shown = false; paint(); fx?.draw(); return; }
+    if (!P.shown || calm()) { jump(b); P.shown = true; paint(); fx?.draw(); if (calm()) return; }
     kick();
   };
   const mark = (name) => select(BTNS.find((b) => b.dataset.cmd === name) || null);
-  const relayout = () => { measure(); if (goal && mode === "rest") { jump(goal); paint(); } };
+  const relayout = () => { measure(); if (goal && mode === "rest") { jump(goal); paint(); fx?.draw(); } };
   if (window.ResizeObserver) new ResizeObserver(afterFrame(relayout)).observe(chips);
   else addEventListener("resize", afterFrame(relayout));
   measure();
@@ -905,6 +1080,7 @@
     svg.style.cssText = "position:absolute;width:0;height:0;overflow:hidden";
     svg.append(defs); document.body.append(svg);
     // displacement map: red pushes sideways, green pushes up/down, strongest right at the rim
+    const EDGE = Math.tan(Math.PI / 2 - Math.asin(1 / 1.4));   // the bend right at the rim, so the map tops out at 1
     const lensMap = (w, h, r, bezel, inset = 0) => {
       const c = document.createElement("canvas"); c.width = w; c.height = h;
       const g = c.getContext("2d"), img = g.createImageData(w, h), px = img.data;
@@ -919,7 +1095,8 @@
         let nx, ny;
         if (ol > 0) { nx = ox / ol; ny = oy / ol; } else if (qx > qy) { nx = 1; ny = 0; } else { nx = 0; ny = 1; }
         nx *= Math.sign(x + .5 - hx) || 1; ny *= Math.sign(y + .5 - hy) || 1;
-        const m = (1 - dist / bezel) ** 2;                       // eases in toward the rim
+        // how much light bends at this depth, by snell's law on a rounded edge (same as the webgl lens)
+        const xr = 1 - dist / bezel, ti = Math.asin(xr * xr), m = Math.tan(ti - Math.asin(Math.sin(ti) / 1.4)) / EDGE;
         px[i] = 128 - nx * m * 127; px[i + 1] = 128 - ny * m * 127;
       }
       g.putImageData(img, 0, 0);
@@ -944,7 +1121,7 @@
         for (const [k, v] of Object.entries({ x: 0, y: 0, width: w, height: h, filterUnits: "userSpaceOnUse", primitiveUnits: "userSpaceOnUse", "color-interpolation-filters": "sRGB" })) f.setAttribute(k, v);
         f.innerHTML = `<feImage href="${lensMap(w, h, r, bezel, inset)}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="map"/>
           <feGaussianBlur in="SourceGraphic" stdDeviation="4" edgeMode="duplicate" result="soft"/>
-          ${split(1.12, "r")}${split(1, "g")}${split(.88, "b")}
+          ${split(1.14, "r")}${split(1, "g")}${split(.86, "b")}
           <feComposite in="r" in2="g" operator="arithmetic" k2="1" k3="1" result="rg"/>
           <feComposite in="rg" in2="b" operator="arithmetic" k2="1" k3="1"/>`;
         defs.querySelector("#" + id)?.remove();
@@ -959,6 +1136,26 @@
     lens($(".bar"), "lg-bar");
     lens(shell, "lg-chips", M, () => R);
   }
+
+  // the title bar gets the same light on its rim
+  const barFx = (() => {
+    const bar = $(".bar");
+    if (solid()) return null;
+    const cv = document.createElement("canvas"); cv.className = "barfx"; cv.setAttribute("aria-hidden", "true");
+    const g = glassGL(cv);
+    if (!g) return null;
+    bar.append(cv); root.classList.add("fx-bar");
+    const lay = () => {
+      const w = bar.offsetWidth, h = bar.offsetHeight, r = Math.min(parseFloat(getComputedStyle(bar).borderTopLeftRadius) || 0, h / 2);
+      if (!w || !h) return;
+      g.size(w, h, 3); g.set("uBc", w / 2, h / 2); g.set("uBh", w / 2, h / 2); g.set("uBr", r); g.light(); g.draw();
+    };
+    lay();
+    if (window.ResizeObserver) new ResizeObserver(afterFrame(lay)).observe(bar);
+    return { lay };
+  })();
+  // light and dark mode light the glass a bit differently, and the lens's picture has to be redrawn
+  new MutationObserver(() => { barFx?.lay(); if (fx) { fx.light(); fx.texture(); fx.draw(); } }).observe(root, { attributes: true, attributeFilter: ["data-theme"] });
 
   // ---------- start ----------
   drawFetch();
