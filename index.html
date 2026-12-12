@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>jia@wang: ~</title>
+<meta name="description" content="Jia Wang: Applied AI & Analytics student at Republic Polytechnic, Singapore. Type help to look around.">
+<meta property="og:title" content="jia@wang: ~">
+<meta property="og:description" content="An interactive terminal portfolio. Type help to look around.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script>try { const t = localStorage.getItem("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch {}</script>
+</head>
+<body>
+<main class="win" id="win">
+  <header class="bar glass">
+    <span class="dots"><i></i><i></i><i></i></span>
+    <span class="title">jia@wang: ~</span>
+    <button class="mode" id="theme" type="button" aria-label="Switch light or dark mode">
+      <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
+      <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.6A8.2 8.2 0 1 1 9.4 4a6.6 6.6 0 0 0 10.6 10.6Z"/></svg>
+    </button>
+  </header>
+
+  <section class="term" id="term" aria-label="Terminal">
+    <div class="fetch">
+      <pre class="art" id="art" aria-hidden="true"></pre>
+      <div class="panel" id="panel"></div>
+    </div>
+
+    <div id="out" role="log" aria-live="polite"></div>
+
+    <form id="prompt" class="prompt" autocomplete="off">
+      <label for="cmd" class="ps1"><span class="add">jia@wang</span>:<span class="v">~</span>$</label>
+      <input id="cmd" name="cmd" type="text" spellcheck="false" autocapitalize="off" autocorrect="off" enterkeyhint="go" aria-label="Type a command">
+    </form>
+  </section>
+
+  </main>
+<div class="edge" aria-hidden="true"></div>
+<nav class="chips glass" id="chips" aria-label="Commands"></nav>
+<p class="foot">© 2026 Jia Wang · type <b>help</b> to look around</p>
+
+<script src="data.js"></script>
+<script src="main.js"></script>
+</body>
+</html>

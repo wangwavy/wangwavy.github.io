@@ -1,0 +1,142 @@
+// ============================================================
+//  Everything shown on the site lives in this file.
+//  Edit the text below, save, and refresh the page.
+//  Skill levels are out of 5. Links must start with https://
+// ============================================================
+
+window.SITE = {
+  handle: "wangwavy",          // GitHub user name, used for live stats
+  user: "jia",                 // left side of the prompt: jia@wang
+  host: "wang",
+  birthday: "2006-06-13",      // drives the "Uptime" line
+
+  // ---- the info panel at the top (like the GitHub card) ----
+  info: [
+    ["Name", "Jia Wang"],
+    ["Role", "Student"],
+    ["Host", "Republic Polytechnic"],
+    ["Kernel", "Diploma in Applied AI & Analytics"],
+    ["GPA", "3.92", "add"],
+    ["Location", "Singapore"],
+    ["OS", "Windows 11, iOS"],
+    ["IDE", "VS Code, Zed"],
+    ["Uptime", "@uptime"],     // filled in live
+  ],
+  // header lines the CV leaves out (the CV is built from this file too)
+  cvInfoSkip: ["OS", "Uptime"],
+
+  about: [
+    "I'm a Year 1 IT student with a keen interest in software development, machine learning, and AI. Through hands-on technical projects, collaborative work, and an overseas tech study trip, I've built a solid foundation in programming, problem-solving, and system design.",
+    "Exploring how emerging technologies tackle real-world challenges continues to motivate me to keep learning, adapting, and growing in a fast-moving industry. I'm always eager to connect with industry professionals, exchange ideas, and explore opportunities where I can apply my skills to contribute meaningfully.",
+  ],
+  focus: "Agentic AI, LLMs, OOP, Machine Learning, Software Engineering",
+
+  experience: [
+    { role: "Data Analyst", org: "COURTS Singapore", dates: "Jan 2024 - Mar 2026",
+      points: ["Built and deployed API automation systems that removed manual workload and raised productivity.",
+               "Supported data warehousing work."] },
+    { role: "Data Analyst Intern", org: "COURTS Singapore", dates: "Jan 2025 - Jun 2025",
+      points: ["Built an account deduplication automation, using web scraping and similarity-check logic to pick the next best action."] },
+    { role: "Customer Service Intern", org: "COURTS Singapore", dates: "Jan 2024 - Jun 2024",
+      points: ["Handled housekeeping of internal software system processes."] },
+  ],
+
+  education: [
+    { school: "Republic Polytechnic (RP)", dates: "2026 - 2029", course: "Diploma in Applied AI & Analytics", note: "GPA 3.92" },
+    { school: "Institute of Technical Education (ITE)", dates: "2023 - 2026", course: "Higher Nitec in Business Information Systems" },
+    { school: "Yishun Secondary School (YSS)", dates: "2019 - 2023", course: "GCE N Level" },
+  ],
+
+  skills: [
+    ["Python", 4], ["TypeScript", 3], ["SQL", 3], ["Luau", 4],
+  ],
+  ide: "VS Code, Zed",
+  languages: [["English", "Native"], ["Chinese", "Professional"]],
+
+  // ---- projects: add, remove or reorder freely ----
+  //  link is optional. tags show as [tag] after the name.
+  projects: [
+    { name: "terminal-portfolio", tags: ["HTML", "CSS", "JS"],
+      desc: "This site: a portfolio you can type into, like a terminal.",
+      link: "https://github.com/wangwavy/wangwavy.github.io" },
+    { name: "wangwavy", tags: ["Python", "GitHub Actions"],
+      desc: "My GitHub profile README.",
+      link: "https://github.com/wangwavy/wangwavy" },
+    // private projects: no link, so the name isn't clickable
+    { name: "KILLCAM", tags: ["Rojo", "Flamework", "rbxts", "Luau"],
+      desc: "A bodycam-style tactical shooter on Roblox." },
+    { name: "GASP", tags: ["Rojo", "Flamework", "rbxts", "Luau"],
+      desc: "A full port of Unreal Engine 5's Game Animation Sample Project (GASP) to Roblox." },
+  ],
+
+  certs: [
+    ["Anthropic", "Claude Academy: Claude Code 101", "Nov 2026"],
+    ["OpenAI", "Applied AI Foundations", "Nov 2026"],
+    ["Google", "Google AI", "Mar 2026"],
+    ["IBM", "Artificial Intelligence Fundamentals", "Mar 2026"],
+    ["EXIN", "EXIN EPI Data Centre Foundation", "Mar 2025"],
+  ],
+  awards: [
+    "Director's Roll of Honour (RP '26)",
+    "Director's List (ITE '23)",
+    "Edusave Scholarship (YSS '19)",
+    "Edusave Certificate of Academic Achievement (x3)",
+    "Edusave Merit Bursary (x2)",
+  ],
+
+  hobbies: [
+    ["Software", "Game development"],
+    ["Hacking", "Game reverse engineering & porting"],
+    ["Creative", "Music production"],
+    ["Physical", "Gym, Muay Thai"],
+  ],
+
+  // [label, what to show, link]. Leave the link out for plain text (like Discord).
+  contact: [
+    ["GitHub", "github.com/wangwavy", "https://github.com/wangwavy"],
+    ["LinkedIn", "linkedin.com/in/wangwavy", "https://www.linkedin.com/in/wangwavy"],
+    ["Instagram", "@wangwavy", "https://www.instagram.com/wangwavy"],
+    ["Discord", "wangwavy", "https://discord.com/users/699128444344205312"],
+  ],
+
+  // The CV is built from this file by GitHub (see cv/ and .github/workflows/cv.yml),
+  // so it updates whenever you change anything above. It has no phone number or email.
+  cvFile: "cv.pdf",
+
+  // the ASCII portrait's bottom lines up with this row of the info panel
+  artAlign: "Discord",
+
+  // Shown by "github" when GitHub's live API can't be reached.
+  // Same numbers as your GitHub card. The site reads the card's card_stats.json live and only uses these if that fails.
+  githubStatsUrl: "https://raw.githubusercontent.com/wangwavy/wangwavy/main/card_stats.json",
+  githubSaved: { repos: 11, contributed: 11, stars: 2, commits: 1241, followers: 0, additions: 702681, deletions: 457430, updated: "2026-12-12 11:19 UTC" },
+
+  // ASCII portrait (same as the GitHub card)
+  art: `
+                   oxc=+coooooo
+              %OO#@@@@@@@@@@@@Oxx
+             #%@@@@@@@@@@@@@@@@#OoO
+            O%%@@#oc+===+ccxoO@@%%Oo
+           coOooOoc*=-;-=+*ccoO%%%%#Oo
+          Oooxxxxc*+=-;;-=xOoo#%%%@@%OO
+          #OooO#%%o+=-;;-=#@@@@@@%@@@%O
+         ##%@@%o*+=--;;-=--=**x#@@@@@@#
+         ##@@*===o%*;:;+-;=o%@#oo#@@@%#
+          #@+;;;;;;:::-%O-;;-+*xoO%@@@%
+          ##=;:,,::::;=%@*;::;=coo%@@@
+          oo-;::;=;;-=o@@@O=--+xOO%O#
+           --;-cc;;;--+oOOx***c##O#o#
+           ;;;;-*%#=-=*o#@@%*+cooOOO#
+            --;;;;+-;-=*o%O++*cxo###
+            **-:::::;-+coc**cxxo#@@
+             ++-;::::;-=+*coOOOO%@@
+             ++===---==+cO%@%#OO#@@
+              --;-=co##%%%#OoxxoO@@
+              c-:::;;-*cxxoxcccxO@@@@@%%%%
+            %@o-:,:::;-=====+*co@@@@@%###%%##
+          #O@@c-:,,:::;-;::;-+c%@@@#####@@%###
+        #OO%@@+;:,,,:;;::,:;-+%@%#####%@@%@@@@##
+       OOOO%@@c-:,,,,:,,,,:;+%@####%@@@@@@@OoooooO
+    %##ooooO@@O*;,,,,,,,,,;+@@@@@@@@@@@@#oxxxooooo
+`,
+};
