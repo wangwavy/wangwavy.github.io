@@ -153,8 +153,13 @@
     help: { desc: "list commands", run: () => {
       const g = el("div", "cmds");
       for (const [name, c] of Object.entries(CMDS)) if (!c.hidden) g.append(cmdLink(name, name), span(c.desc, "dim"));
-      return [line([["Commands", "add"], ["  (tab completes, ↑ ↓ for history)", "dim"]]), g,
-        line([["A few hidden ones too, if you poke around.", "dim"]])];
+      const head = line([["Commands", "add"], ["  (tab completes, ↑ ↓ for history)", "dim"]]);
+      if (who !== "root") return [head, g, line([["A few hidden ones too, if you poke around.", "dim"]])];
+      // root gets to see the secret ones too
+      const h = el("div", "cmds");
+      for (const [name, c] of Object.entries(CMDS)) if (c.hidden) h.append(cmdLink(name, name), span(c.hint || "", "dim"));
+      return [head, g, line([["Hidden (you're root, so no secrets)", "del"]]), h,
+        line([["Also: ls -a, cat .secrets, poking my portrait, the traffic lights, and the konami code that got you here.", "dim"]])];
     }},
     about: { desc: "who I am", run: () => section("About", [
       ...S.about.map((t) => line(t, "para")),
@@ -223,9 +228,9 @@
       ? hist.map((h, i) => line([[String(i + 1).padStart(3, " ") + "  ", "cc"], h]))
       : [line([["No history yet.", "dim"]])] },
     clear: { desc: "clear the screen", run: () => { clearScreen(); return null; }},
-    whoami: { hidden: true, run: () => [line("Jia Wang. Student, game developer, automation tinkerer.")] },
-    date: { hidden: true, run: () => [line(new Date().toString())] },
-    echo: { hidden: true, run: (args) => [line(args.join(" "))] },
+    whoami: { hidden: true, hint: "who's this", run: () => [line("Jia Wang. Student, game developer, automation tinkerer.")] },
+    date: { hidden: true, hint: "what day it is", run: () => [line(new Date().toString())] },
+    echo: { hidden: true, hint: "says it back", run: (args) => [line(args.join(" "))] },
   };
   // clear wipes the output and takes you back to plain wangwavy.github.io, scrolled to the top
   const clearScreen = () => {
@@ -286,7 +291,12 @@
   document.addEventListener("visibilitychange", away);
   addEventListener("blur", away);
   addEventListener("focus", away);
-  const mutter = () => setTimeout(() => { if (!document.hidden && !aside) say(pick(MUTTER), 4500); mutter(); }, rand(35000, 95000));
+  // once you're root you've found the secrets, so it stops hinting at them
+  const HINTS = ["try the konami code", "there are hidden commands btw"];
+  const mutter = () => setTimeout(() => {
+    if (!document.hidden && !aside) say(pick(who === "root" ? MUTTER.filter((m) => !HINTS.includes(m)) : MUTTER), 4500);
+    mutter();
+  }, rand(35000, 95000));
   mutter();
   // poke my portrait
   $("#art").addEventListener("click", () => say(pick(["hey, that's my face", "ow", "stop poking me", "yes, that's really me", "made of 100% ascii"]), 2500));
@@ -300,7 +310,7 @@
   };
   const DIRS = Object.values(FILES).filter((f) => f.endsWith("/")).map((f) => f.slice(0, -1));
   Object.assign(CMDS, {
-    cd: { hidden: true, run: ([to = "~"]) => {
+    cd: { hidden: true, hint: "move around (~/projects)", run: ([to = "~"]) => {
       const t = to.replace(/^~\/?/, "").replace(/\/+$/, "");
       if (["..", "-", "/home/" + S.user].includes(t) || to === "~" || to === "~/") { cd("~"); return []; }
       if (to.startsWith("/")) return [line([[`cd: ${to}: Permission denied. You can look around my home, not my whole computer.`, "del"]])];
@@ -308,29 +318,29 @@
       if (Object.values(FILES).includes(t.toLowerCase())) return [line([[`cd: ${to}: Not a directory. Try `, "del"], [`cat ${t}`, "k"]])];
       return [line([[`cd: ${to}: No such file or directory`, "del"]])];
     }},
-    pwd: { hidden: true, run: () => [line((who === "root" ? "/root" : "/home/" + S.user) + cwd.slice(1))] },
-    rm: { hidden: true, run: () => [line([["nope. this site took way too many late nights to delete", "del"]])] },
-    sudo: { hidden: true, run: (args) => who === "root"
+    pwd: { hidden: true, hint: "where you are", run: () => [line((who === "root" ? "/root" : "/home/" + S.user) + cwd.slice(1))] },
+    rm: { hidden: true, hint: "try it", run: () => [line([["nope. this site took way too many late nights to delete", "del"]])] },
+    sudo: { hidden: true, hint: "try sudo make me a sandwich", run: (args) => who === "root"
       ? [line([["you're already root. relax", "dim"]])]
       : args[0] === "rm" ? CMDS.rm.run()
       : args.join(" ").toLowerCase() === "make me a sandwich" ? [line([["okay.", "add"]])]
       : [line([[`${S.user} is not in the sudoers file. This incident will be reported.`, "del"]])] },
-    exit: { hidden: true, run: () => {
+    exit: { hidden: true, hint: "stop being root", run: () => {
       if (who !== "root") return [line([["there's no exit, only ", "dim"], ["contact", "k"]])];
       who = S.user; paintWhere();
       return [line([["logout. back to being me", "dim"]])];
     }},
-    make: { hidden: true, run: (args) => [line([[args.join(" ").toLowerCase() === "me a sandwich" ? "what? make it yourself" : "make: *** no rule to make that. try sudo", "dim"]])] },
-    vim: { hidden: true, run: () => [line([["you're in vim now. good luck getting out (", "dim"], [":q", "k"], [")", "dim"]])] },
-    ":q": { hidden: true, run: () => [line([["phew, you made it out", "dim"]])] },
-    coffee: { hidden: true, run: () => [line([["out of coffee. try again after the gym", "dim"]])] },
-    gym: { hidden: true, run: () => [line([["it's never a rest day", "dim"]])] },
-    music: { hidden: true, run: () => [line([["now playing: something i made at 3am", "dim"]])] },
-    ping: { hidden: true, run: () => [line([["pong", "add"]])] },
-    hi: { hidden: true, run: () => [line([["hey! try ", "dim"], ["help", "k"]])] },
-    sl: { hidden: true, run: () => [line([["choo choo. you meant ", "dim"], ["ls", "k"]])] },
-    42: { hidden: true, run: () => [line([["the answer to everything. still doesn't explain my sleep schedule", "dim"]])] },
-    hack: { hidden: true, run: () => [
+    make: { hidden: true, hint: "make me a sandwich", run: (args) => [line([[args.join(" ").toLowerCase() === "me a sandwich" ? "what? make it yourself" : "make: *** no rule to make that. try sudo", "dim"]])] },
+    vim: { hidden: true, hint: "good luck", run: () => [line([["you're in vim now. good luck getting out (", "dim"], [":q", "k"], [")", "dim"]])] },
+    ":q": { hidden: true, hint: "get out of vim", run: () => [line([["phew, you made it out", "dim"]])] },
+    coffee: { hidden: true, hint: "refuel", run: () => [line([["out of coffee. try again after the gym", "dim"]])] },
+    gym: { hidden: true, hint: "rest day?", run: () => [line([["it's never a rest day", "dim"]])] },
+    music: { hidden: true, hint: "now playing", run: () => [line([["now playing: something i made at 3am", "dim"]])] },
+    ping: { hidden: true, hint: "pong", run: () => [line([["pong", "add"]])] },
+    hi: { hidden: true, hint: "say hi", run: () => [line([["hey! try ", "dim"], ["help", "k"]])] },
+    sl: { hidden: true, hint: "typo'd ls", run: () => [line([["choo choo. you meant ", "dim"], ["ls", "k"]])] },
+    42: { hidden: true, hint: "the answer", run: () => [line([["the answer to everything. still doesn't explain my sleep schedule", "dim"]])] },
+    hack: { hidden: true, hint: "hacker mode", run: () => [
       line([["connecting to mainframe...", "dim"]]),
       line([["bypassing firewall ", "dim"], ["[##########]", "add"], [" 100%", "dim"]]),
       line([["access granted", "add"]]),
@@ -554,7 +564,7 @@
     exec(v);
   });
   const completions = (parts) => parts.length === 1
-    ? Object.keys(CMDS).filter((k) => !CMDS[k].hidden)
+    ? Object.keys(CMDS).filter((k) => !CMDS[k].hidden || who === "root")
     : { cat: Object.values(FILES), open: S.contact.filter((c) => c[2]).map((c) => c[0].toLowerCase()) }[parts[0]] || [];
   input.addEventListener("keydown", (e) => {
     if (e.key === "ArrowUp") { e.preventDefault(); if (hpos > 0) input.value = hist[--hpos]; }
