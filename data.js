@@ -1,16 +1,13 @@
-// ============================================================
-//  Everything shown on the site lives in this file.
-//  Edit the text below, save, and refresh the page.
-//  Skill levels are out of 5. Links must start with https://
-// ============================================================
+// everything on my site comes from this file, so this is the only one I need to edit.
+// change something, save, refresh. skill levels are out of 5, and links have to start with https://
 
 window.SITE = {
-  handle: "wangwavy",          // GitHub user name, used for live stats
-  user: "jia",                 // left side of the prompt: jia@wang
+  handle: "wangwavy",          // my github username, for the live stats
+  user: "jia",                 // the prompt reads jia@wang
   host: "wang",
-  birthday: "2006-06-13",      // drives the "Uptime" line
+  birthday: "2006-06-13",      // for the "Uptime" line
 
-  // ---- the info panel at the top (like the GitHub card) ----
+  // ---- the info list for my CV ----
   info: [
     ["Name", "Jia Wang"],
     ["Role", "Student"],
@@ -20,9 +17,22 @@ window.SITE = {
     ["Location", "Singapore"],
     ["OS", "Windows 11, iOS"],
     ["IDE", "VS Code, Zed"],
-    ["Uptime", "@uptime"],     // filled in live
+    ["Uptime", "@uptime"],     // works itself out from my birthday
   ],
-  // header lines the CV leaves out (the CV is built from this file too)
+  // the header on the site, laid out like my github readme.
+  // "@uptime" and "@time" fill themselves in. languages and contact get added under it automatically
+  header: [
+    ["OS", "Windows 11, iOS"],
+    ["Uptime", "@uptime"],
+    ["Host", "Republic Polytechnic"],
+    ["Location", "Singapore"],
+    ["Time", "@time"],
+    ["Kernel", "Applied AI & Analytics"],
+    ["IDE", "VSCode, Zed"],
+  ],
+  timeZone: "Asia/Singapore",
+
+  // the info list above is what the CV uses. these are the lines it skips
   cvInfoSkip: ["OS", "Uptime"],
 
   about: [
@@ -53,8 +63,8 @@ window.SITE = {
   ide: "VS Code, Zed",
   languages: [["English", "Native"], ["Chinese", "Professional"]],
 
-  // ---- projects: add, remove or reorder freely ----
-  //  link is optional. tags show as [tag] after the name.
+  // ---- projects, in the order they show ----
+  // link is optional. tags show up as [tag] after the name
   projects: [
     { name: "terminal-portfolio", tags: ["HTML", "CSS", "JS"],
       desc: "This site: a portfolio you can type into, like a terminal.",
@@ -62,7 +72,7 @@ window.SITE = {
     { name: "wangwavy", tags: ["Python", "GitHub Actions"],
       desc: "My GitHub profile README.",
       link: "https://github.com/wangwavy/wangwavy" },
-    // private projects: no link, so the name isn't clickable
+    // private ones, so no link
     { name: "KILLCAM", tags: ["Rojo", "Flamework", "rbxts", "Luau"],
       desc: "A bodycam-style tactical shooter on Roblox." },
     { name: "GASP", tags: ["Rojo", "Flamework", "rbxts", "Luau"],
@@ -91,7 +101,7 @@ window.SITE = {
     ["Physical", "Gym, Muay Thai"],
   ],
 
-  // [label, what to show, link]. Leave the link out for plain text (like Discord).
+  // [label, what shows, link]. no link means plain text
   contact: [
     ["GitHub", "github.com/wangwavy", "https://github.com/wangwavy"],
     ["LinkedIn", "linkedin.com/in/wangwavy", "https://www.linkedin.com/in/wangwavy"],
@@ -99,19 +109,19 @@ window.SITE = {
     ["Discord", "wangwavy", "https://discord.com/users/699128444344205312"],
   ],
 
-  // The CV is built from this file by GitHub (see cv/ and .github/workflows/cv.yml),
-  // so it updates whenever you change anything above. It has no phone number or email.
+  // github rebuilds my CV from this file whenever I push (cv/ and .github/workflows/cv.yml),
+  // so it never goes out of date. no phone number or email on it, on purpose.
   cvFile: "cv.pdf",
 
-  // the ASCII portrait's bottom lines up with this row of the info panel
+  // my ascii portrait ends level with this row of the panel
   artAlign: "Discord",
 
-  // Shown by "github" when GitHub's live API can't be reached.
-  // Same numbers as your GitHub card. The site reads the card's card_stats.json live and only uses these if that fails.
+  // "github" reads the live numbers from my github card's card_stats.json.
+  // githubSaved is a backup copy for when that can't load.
   githubStatsUrl: "https://raw.githubusercontent.com/wangwavy/wangwavy/main/card_stats.json",
   githubSaved: { repos: 11, contributed: 11, stars: 2, commits: 1241, followers: 0, additions: 702681, deletions: 457430, updated: "2026-12-12 11:19 UTC" },
 
-  // ASCII portrait (same as the GitHub card)
+  // my ascii portrait, same one as on my github card
   art: `
                    oxc=+coooooo
               %OO#@@@@@@@@@@@@Oxx

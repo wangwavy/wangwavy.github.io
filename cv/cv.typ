@@ -1,6 +1,5 @@
-// Jia Wang - terminal-style CV, built from the site's data.js.
-// Don't edit the text here: change data.js and the CV rebuilds itself on GitHub.
-// To build it on your own computer: node cv/export.js && typst compile cv/cv.typ cv.pdf
+// my terminal-style CV. the words all come from data.js, so I edit that, not this,
+// and github rebuilds it. to build it locally: node cv/export.js && typst compile cv/cv.typ cv.pdf
 
 #let d = json("cv.json")
 

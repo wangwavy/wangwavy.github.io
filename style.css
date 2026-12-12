@@ -1,7 +1,8 @@
-/* Colours match the GitHub card: dark first, light below.
-   Follows Apple's Liquid Glass rules: glass only on the controls layer
-   (title bar and the floating command bar), solid content underneath,
-   concentric rounded corners, and a plain background. */
+/* colours match my github card, dark first and light below.
+   I tried to stick to apple's liquid glass rules: glass only on the controls (title bar and the
+   floating command bar), the content underneath stays readable, rounded corners line up, plain background.
+   the little script in index.html sets data-theme before anything paints (saved choice, or whatever
+   the device uses), so light mode only needs this one block. */
 :root {
   color-scheme: dark;
   --bg: #0d1117; --surface: #161b22; --line: rgb(240 246 252 / .10);
@@ -12,48 +13,35 @@
   --glass: rgb(40 46 56 / .38); --rim-hi: rgb(255 255 255 / .2); --rim-mid: rgb(255 255 255 / .09); --rim-lo: rgb(255 255 255 / .04);
   --glow: rgb(255 255 255 / .045); --sheen: rgb(255 255 255 / .05); --lift: rgb(255 255 255 / .13); --hover: rgb(255 255 255 / .09); --rim-glow: rgb(255 255 255 / .6);
 }
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme=dark]) {
-    color-scheme: light;
-    --bg: #f2f2f7; --surface: #ffffff; --line: rgb(31 35 40 / .10);
-    --fill: rgb(0 0 0 / .05); --fill-on: rgb(0 0 0 / .09);
-    --ink: #1f2328; --k: #953800; --v: #0a3069; --cc: #656e78; --dim: #57606a;
-    --add: #1a7f37; --del: #cf222e; --tint: #0969da;
-    --win: rgb(255 255 255 / .55); --dot: rgb(31 35 40 / .13);
-    --glass: rgb(255 255 255 / .42); --rim-hi: rgb(255 255 255 / .6); --rim-mid: rgb(255 255 255 / .3); --rim-lo: rgb(0 0 0 / .05);
-    --glow: rgb(255 255 255 / .28); --sheen: rgb(255 255 255 / .22); --lift: rgb(255 255 255 / .6); --hover: rgb(255 255 255 / .55); --rim-glow: rgb(255 255 255 / 1);
-  }
-}
 :root[data-theme=light] {
   color-scheme: light;
-  --win: rgb(255 255 255 / .55); --dot: rgb(31 35 40 / .13);
-  --glass: rgb(255 255 255 / .42); --rim-hi: rgb(255 255 255 / .6); --rim-mid: rgb(255 255 255 / .3); --rim-lo: rgb(0 0 0 / .05);
-  --glow: rgb(255 255 255 / .28); --sheen: rgb(255 255 255 / .22); --lift: rgb(255 255 255 / .6); --hover: rgb(255 255 255 / .55); --rim-glow: rgb(255 255 255 / 1);
   --bg: #f2f2f7; --surface: #ffffff; --line: rgb(31 35 40 / .10);
   --fill: rgb(0 0 0 / .05); --fill-on: rgb(0 0 0 / .09);
   --ink: #1f2328; --k: #953800; --v: #0a3069; --cc: #656e78; --dim: #57606a;
   --add: #1a7f37; --del: #cf222e; --tint: #0969da;
+  --win: rgb(255 255 255 / .55); --dot: rgb(31 35 40 / .13);
+  --glass: rgb(255 255 255 / .42); --rim-hi: rgb(255 255 255 / .6); --rim-mid: rgb(255 255 255 / .3); --rim-lo: rgb(0 0 0 / .05);
+  --glow: rgb(255 255 255 / .28); --sheen: rgb(255 255 255 / .22); --lift: rgb(255 255 255 / .6); --hover: rgb(255 255 255 / .55); --rim-glow: rgb(255 255 255 / 1);
 }
 
 * { box-sizing: border-box; min-width: 0; }
 html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0; min-height: 100vh; color: var(--ink);
-  /* faint grey dots give the glass something to bend and blur, so it reads as glass */
+  /* faint grey dots. without something behind it, the glass just looks like a flat grey box */
   background: radial-gradient(circle, var(--dot) 1.2px, transparent 1.6px) 0 0 / 22px 22px fixed, var(--bg);
   font: 15px/1.65 "JetBrains Mono", "DejaVu Sans Mono", ui-monospace, Menlo, Consolas, monospace;
   padding: clamp(0px, 4vw, 48px) clamp(0px, 4vw, 48px) 0; overflow-x: clip;
 }
 a { color: var(--v); text-underline-offset: 3px; }
 a:hover { color: var(--add); }
-b { font-weight: 700; }
 
 .k { color: var(--k); } .v { color: var(--v); } .cc { color: var(--cc); }
 .dim { color: var(--dim); } .add { color: var(--add); } .del { color: var(--del); }
 
-/* Liquid Glass: mostly clear, a light blur (the skill's clear-glass range) that lifts colour, a soft
-   hairline rim that fades out along the sides rather than a hard white line, and an inner glow.
-   In Chromium, main.js adds lensing at the edges. */
+/* the liquid glass look: mostly clear, a light blur that lifts colour a bit, a soft hairline rim that
+   fades out along the sides (a hard white line looked cheap), and a faint inner glow.
+   on chrome/edge, main.js also bends the page at the edges. */
 .glass {
   position: relative; isolation: isolate;
   background: var(--glass);
@@ -63,8 +51,8 @@ b { font-weight: 700; }
     inset 0 1px 2px var(--rim-mid), inset 0 -1px 2px var(--rim-lo),
     inset 0 0 16px var(--glow), 0 8px 30px rgb(0 0 0 / .26), 0 1px 2px rgb(0 0 0 / .12);
 }
-/* hairline highlight with an edge fade: brightest on the top-left curve, gone along the straight sides.
-   With a mouse, the rim also lights up where the pointer is near, and a soft glow follows it across the glass. */
+/* the rim: brightest on the top-left curve, gone along the straight sides.
+   with a mouse it also lights up near the cursor, and a soft glow follows it around. */
 @property --hl { syntax: "<number>"; inherits: true; initial-value: 0; }
 .glass, .win { --mx: 50%; --my: 0%; --hl: 0; transition: --hl .35s; }
 .glass::before, .win::before {
@@ -84,7 +72,7 @@ b { font-weight: 700; }
 }
 .win::after { background: radial-gradient(320px circle at var(--mx) var(--my), color-mix(in srgb, var(--hover) calc(var(--hl) * 70%), transparent), transparent 70%); }
 
-/* content window: clear glass too, over a faint grey dot grid (no colour) */
+/* the main window, also glass, sitting on the dots */
 .win {
   --r: 28px; position: relative;
   max-width: 1040px; margin: 0 auto; background: var(--win);
@@ -92,11 +80,11 @@ b { font-weight: 700; }
   border: 0; border-radius: var(--r);
   box-shadow: inset 0 1px 2px var(--rim-mid), inset 0 0 30px var(--glow), 0 24px 60px rgb(0 0 0 / .28), 0 1px 2px rgb(0 0 0 / .1);
 }
-/* title bar: glass that the content scrolls under */
+/* title bar. stays stuck at the top and the content scrolls under it */
 .bar {
   position: sticky; top: 8px; z-index: 5; margin: 8px;
   display: flex; align-items: center; gap: 12px; padding: 6px 6px 6px 16px;
-  border-radius: calc(var(--r) - 8px);   /* concentric with the window */
+  border-radius: calc(var(--r) - 8px);   /* so its corners line up with the window's */
   font: 600 13px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
   color: var(--dim);
 }
@@ -104,7 +92,7 @@ b { font-weight: 700; }
 .dots i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; }
 .dots i:nth-child(2) { background: #febc2e; } .dots i:nth-child(3) { background: #28c840; }
 .title { flex: 1; text-align: center; }
-/* light / dark switch: sits on the title bar's glass, no glass of its own */
+/* sun/moon button. no glass of its own, it just sits on the title bar's */
 .mode {
   width: 52px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; cursor: pointer;
   border-radius: max(10px, calc(var(--r) - 14px)); background: transparent; color: var(--dim);
@@ -112,18 +100,18 @@ b { font-weight: 700; }
 }
 .mode:hover { background: var(--fill); color: var(--ink); }
 .mode:active { transform: scale(.92); }
-.mode:focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; }
 .mode svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .mode .moon { fill: currentColor; stroke: none; }
 .mode[data-mode=dark] .moon, .mode[data-mode=light] .sun { display: none; }
 
 .term { padding: clamp(10px, 2.4vw, 22px) clamp(16px, 3.4vw, 32px) clamp(18px, 3vw, 30px); cursor: text; }
 
-/* neofetch block */
+/* the neofetch header up top */
 .fetch { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 28px; align-items: start; margin-bottom: 18px; }
 .art { margin: 0; font: inherit; font-size: 12px; line-height: 1.2; color: var(--ink); white-space: pre; }
 .panel { font-size: 14px; }
-.rule.head { font-weight: 700; margin-top: 0; }
+.rule.head { font-weight: 700; }
+.panel .rule { margin-top: 0; }
 .w { flex: none; width: 11ch; }
 
 /* ". Key: ........ value" */
@@ -137,7 +125,7 @@ b { font-weight: 700; }
 .rule > .lead::before { content: "————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————"; }
 .blank { color: var(--cc); }
 
-/* output */
+/* command output */
 #out { white-space: normal; }
 .blk { margin: 0 0 14px; }
 .cvframe { display: block; width: 100%; max-width: 900px; height: min(80vh, 1100px); margin: 10px 0 4px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
@@ -151,7 +139,7 @@ b { font-weight: 700; }
 .spin::after { content: "⠋"; animation: spin .8s steps(1) infinite; color: var(--add); margin-left: .5ch; }
 @keyframes spin { 25% { content: "⠙"; } 50% { content: "⠹"; } 75% { content: "⠸"; } }
 
-/* prompt */
+/* the line you type in */
 .prompt { display: flex; align-items: center; gap: 1ch; }
 .ps1 { white-space: nowrap; }
 #cmd {
@@ -159,13 +147,13 @@ b { font-weight: 700; }
   background: transparent; border: 0; outline: 0; padding: 6px 0;
 }
 
-/* scroll edge effect: content blurs softly as it slides under the bottom bar (no paint, just blur) */
+/* text blurs a little as it slides under the bottom bar, instead of just getting cut off */
 .edge {
   position: fixed; left: 0; right: 0; bottom: 0; height: calc(110px + env(safe-area-inset-bottom)); z-index: 9; pointer-events: none;
   -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
   -webkit-mask-image: linear-gradient(to top, #000 40%, transparent); mask-image: linear-gradient(to top, #000 40%, transparent);
 }
-/* command bar: one floating glass capsule, buttons share it evenly */
+/* bottom bar: one floating glass capsule, every button gets the same width */
 .chips {
   position: fixed; z-index: 10; left: 50%; transform: translateX(-50%);
   bottom: calc(12px + env(safe-area-inset-bottom));
@@ -175,19 +163,19 @@ b { font-weight: 700; }
   touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
 .chips button {
-  /* same monospace as the terminal, since each button is a command */
+  /* same font as the terminal, since every button is just a command */
   font: 400 13px/1 "JetBrains Mono", "DejaVu Sans Mono", ui-monospace, Menlo, Consolas, monospace;
   color: var(--ink); background: transparent; border: 0;
-  border-radius: 26px;               /* 32 - 6: concentric with the bar */
+  border-radius: 26px;               /* 32 minus the 6px padding, so the corners line up */
   min-height: 44px; padding: 0 4px; cursor: pointer;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  position: relative; z-index: 1;    /* above the glass pill */
   transition: background .2s, color .2s;
 }
 @media (hover: hover) { .chips button:hover { background: var(--fill); } }
-.chips button { position: relative; z-index: 1; }
 .chips button[aria-current="true"] { color: var(--tint); font-weight: 700; }
-/* the selected-tab pill is its own drop of glass, moved by main.js: it glides between buttons,
-   lifts and follows a press-and-drag, and slides with momentum when flicked */
+/* the highlight pill. main.js moves it around: glides between buttons, follows your finger
+   when you drag, and slides off with momentum if you flick it */
 .thumb {
   position: absolute; left: 0; top: 0; z-index: 0; pointer-events: none; opacity: 0;
   border-radius: 26px; background: var(--fill-on);
@@ -204,11 +192,8 @@ b { font-weight: 700; }
 button:focus-visible, a:focus-visible { outline: 2px solid var(--add); outline-offset: 2px; }
 .foot { text-align: center; color: var(--dim); font-size: 12px; padding: 18px 12px calc(96px + env(safe-area-inset-bottom)); margin: 0; }
 
-
 @media (max-width: 760px) {
-  body { font-size: 15px; }
   body { padding: 10px 10px 0; }
-  .win { --r: 28px; }
   .bar { top: 6px; margin: 6px; border-radius: calc(var(--r) - 6px); }
   .fetch { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .art { font-size: 7.2px; justify-self: center; }
@@ -223,7 +208,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--add); outline-o
   .edge { height: calc(150px + env(safe-area-inset-bottom)); }
   .foot { padding-bottom: calc(140px + env(safe-area-inset-bottom)); }
 }
-/* accessibility settings Apple asks you to test */
+/* accessibility settings. apple says to test these, so I did */
 @media (prefers-reduced-transparency: reduce) {
   .glass, .win, .glass.lens { background: var(--surface) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
   .glass::after, .win::after { display: none; }
@@ -234,7 +219,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--add); outline-o
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .glass, .win { background: var(--surface); }
 }
-/* Increase Contrast: stronger fills and a clear 1px border instead of the faint rim */
+/* increase contrast: solid fills and a proper 1px border instead of the faint rim */
 @media (prefers-contrast: more) {
   .glass, .win { background: var(--surface); box-shadow: inset 0 0 0 1px var(--dim), 0 8px 30px rgb(0 0 0 / .3); }
   .glass::before, .win::before, .glass::after, .win::after { display: none; }

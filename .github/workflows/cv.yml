@@ -1,5 +1,5 @@
-# Rebuilds cv.pdf from data.js whenever the site's content changes,
-# so the CV on the site always matches the rest of the page.
+# rebuilds cv.pdf whenever I change data.js, so the CV always matches the site.
+# the build is the same byte for byte if nothing changed, so it only commits when something did.
 name: Build CV
 
 on:

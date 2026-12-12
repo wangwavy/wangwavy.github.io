@@ -1,11 +1,18 @@
-// Terminal engine. Content lives in data.js; you rarely need to edit this file.
-// To add a command: add an entry to CMDS below with a description and a run().
+// the terminal itself. all my actual info lives in data.js, so I barely touch this file.
+// new command? add it to CMDS with a desc and a run() that returns some lines.
 {
   const S = window.SITE;
   const $ = (s) => document.querySelector(s);
-  const out = $("#out"), input = $("#cmd"), form = $("#prompt"), term = $("#term");
+  const out = $("#out"), input = $("#cmd"), form = $("#prompt"), term = $("#term"), chips = $("#chips");
+  const PROMPT = `${S.user}@${S.host}`;
 
-  // ---------- tiny DOM helpers (all text goes in as text, never HTML) ----------
+  // media queries get checked live, so flipping a setting mid-visit just works
+  const prefers = (q) => matchMedia(q).matches;
+  const calm = () => prefers("(prefers-reduced-motion: reduce)");
+  const solid = () => prefers("(prefers-reduced-transparency: reduce)");
+  const afterFrame = (fn) => { let q = 0; return () => { if (!q) q = requestAnimationFrame(() => { q = 0; fn(); }); }; };
+
+  // ---------- small DOM helpers (everything goes in as text, never HTML) ----------
   const el = (tag, cls, text) => {
     const e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -19,19 +26,28 @@
     a.target = "_blank"; a.rel = "noopener";
     return a;
   };
-  // parts: strings, Nodes, or [text, class]
+  // a link that runs one of my commands instead of leaving the page
+  const cmdLink = (text, cmd, cls = "k") => {
+    const a = el("a", cls, text);
+    a.href = "#" + cmd;
+    a.onclick = (e) => { e.preventDefault(); exec(cmd); };
+    return a;
+  };
+  // parts can be strings, nodes, or [text, class]
   const line = (parts, cls = "") => {
     const d = el("div", "ln " + cls);
     for (const p of [].concat(parts)) d.append(Array.isArray(p) ? span(p[0], p[1]) : p);
     return d;
   };
-  const kv = (key, val, vcls = "v") => {
+  // ". left ........ value" with whatever I want on the left
+  const row = (left, val) => {
     const d = el("div", "kv");
-    const v = val instanceof Node ? val : span(val, vcls);
+    const v = val instanceof Node ? val : span(val, "v");
     v.classList.add("val");
-    d.append(span(". ", "cc"), span(key, "k"), ":", span("", "lead"), v);
+    d.append(span(". ", "cc"), ...left, span("", "lead"), v);
     return d;
   };
+  const kv = (key, val, vcls = "v") => row([span(key, "k"), ":"], val instanceof Node ? val : span(val, vcls));
   const rule = (title) => {
     const d = el("div", "rule");
     if (title) d.append(span("- " + title + " -"));
@@ -44,75 +60,96 @@
     f.append(span("["), span("#".repeat(n), "add"), span("-".repeat(5 - n), "cc"), span("]"), span(` ${n}/5`, "v"));
     return f;
   };
+  const section = (title, nodes) => [rule(title), ...nodes];
+  const contactRows = () => S.contact.map(([k, label, href]) => {
+    const r = kv(k, href ? link(label, href) : label);
+    r.dataset.k = k;
+    return r;
+  });
 
-  // ---------- uptime from birthday ----------
+  // ---------- uptime and the clock, both on singapore time ----------
+  // so a visitor in another timezone still sees my age tick over on my actual birthday
+  const TZ = S.timeZone || "Asia/Singapore";
+  const today = () => {
+    const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: TZ, year: "numeric", month: "numeric", day: "numeric" })
+      .formatToParts(new Date()).map((x) => [x.type, Number(x.value)]));
+    return [p.year, p.month, p.day];
+  };
   const uptime = () => {
-    const [by, bm, bd] = S.birthday.split("-").map(Number);
-    const t = new Date();
-    let y = t.getFullYear() - by, m = t.getMonth() + 1 - bm, d = t.getDate() - bd;
-    if (d < 0) { m -= 1; d += new Date(t.getFullYear(), t.getMonth(), 0).getDate(); }
+    const [by, bm, bd] = S.birthday.split("-").map(Number), [ty, tm, td] = today();
+    let y = ty - by, m = tm - bm, d = td - bd;
+    if (d < 0) { m -= 1; d += new Date(Date.UTC(ty, tm - 1, 0)).getUTCDate(); }   // borrow last month's days
     if (m < 0) { y -= 1; m += 12; }
     const pl = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
     return `${pl(y, "year")}, ${pl(m, "month")}, ${pl(d, "day")}`;
   };
+  const clockFmt = new Intl.DateTimeFormat("en-US", { timeZone: TZ, weekday: "short", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+  const clock = () => clockFmt.format(new Date()).replace(",", "");
+  const LIVE = { "@uptime": uptime, "@time": clock };
 
-  // ---------- header (neofetch) ----------
+  // ---------- the header, laid out like my github readme ----------
+  const art = $("#art"), panel = $("#panel"), fetchBox = $(".fetch");
+  let live = [];                             // [cell, fn] pairs that get refreshed every minute
+  const handleOf = (label) => label.replace(/^@/, "").split("/").pop();   // "github.com/wangwavy" -> "wangwavy"
   const drawFetch = () => {
-    $("#art").textContent = S.art.replace(/^\n+|\n+$/g, "");
-    const p = $("#panel");
-    p.replaceChildren();
+    art.textContent = S.art.replace(/^\n+|\n+$/g, "");
     const head = rule();
     head.classList.add("head");
     const who = el("span");
     who.append(span(S.user), span("@", "cc"), span(S.host));
     head.prepend(who);
-    p.append(head);
-    for (const [k, v, c] of S.info) p.append(kv(k, v === "@uptime" ? uptime() : v, c || "v"));
-    p.append(blank());
-    p.append(kv("Languages", S.skills.map((s) => s[0]).join(", ")));
-    p.append(kv("Spoken", S.languages.map((l) => l[0]).join(", ")));
-    p.append(blank());
-    for (const [k, label, href] of S.contact) {
-      const row = kv(k, href ? link(label, href) : label);
-      row.dataset.k = k;
-      p.append(row);
-    }
+    live = [];
+    const rows = (S.header || S.info).map(([k, v, c]) => {
+      const fill = LIVE[v];
+      const r = kv(k, fill ? fill() : v, c || "v");
+      if (fill) live.push([r.querySelector(".val"), fill]);
+      return r;
+    });
+    const contact = S.contact.map(([k, label, href]) => {
+      const r = kv(k, href ? link(handleOf(label), href) : handleOf(label));
+      r.dataset.k = k;
+      return r;
+    });
+    panel.replaceChildren(head, ...rows, blank(),
+      kv("Languages.Programming", S.skills.map((s) => s[0]).join(", ")),
+      kv("Languages.Real", S.languages.map((l) => l[0]).join(", ")),
+      blank(), rule("Contact"), ...contact);
     fitArt();
   };
-  // Size the ASCII portrait so its bottom lines up with one row of the panel (S.artAlign, e.g. "Instagram").
+  const tickLive = () => { for (const [cell, fn] of live) if (cell.isConnected) cell.textContent = fn(); };
+  // sizes my ascii portrait so its bottom lines up with one row of the panel (S.artAlign).
+  // only when they sit side by side; on a phone they stack, so there's nothing to line up.
   const fitArt = () => {
-    const art = $("#art"), row = $(`#panel [data-k="${S.artAlign}"]`);
+    const r = panel.querySelector(`[data-k="${S.artAlign}"]`);
     art.style.fontSize = "";
-    if (!row || getComputedStyle($(".fetch")).gridTemplateColumns.split(" ").length < 2) return;
+    if (!r || getComputedStyle(fetchBox).gridTemplateColumns.split(" ").length < 2) return;
     const lines = art.textContent.split("\n").length;
-    const target = row.getBoundingClientRect().bottom - art.getBoundingClientRect().top;
+    const target = r.getBoundingClientRect().bottom - art.getBoundingClientRect().top;
     if (target > 0) art.style.fontSize = Math.max(6, Math.min(16, target / (lines * 1.2))) + "px";
   };
-  addEventListener("resize", fitArt);
+  addEventListener("resize", afterFrame(fitArt));
   document.fonts?.ready.then(fitArt);
 
   // ---------- commands ----------
-  const section = (title, nodes) => [rule(title), ...nodes];
+  // the "files" you can cat, and what ls calls them
+  const FILES = { about: "about.txt", experience: "experience.log", education: "education.txt", skills: "skills.json",
+    projects: "projects/", certs: "certs.txt", awards: "awards.txt", hobbies: "hobbies.txt", contact: "contact.txt", cv: "cv.pdf" };
+  const ALIAS = { exp: "experience", work: "experience", edu: "education", study: "education", proj: "projects", certifications: "certs",
+    "?": "help", man: "help", cls: "clear", gh: "github", resume: "cv", fetch: "neofetch" };
   const CMDS = {
     help: { desc: "list commands", run: () => {
       const g = el("div", "cmds");
-      for (const [name, c] of Object.entries(CMDS)) {
-        if (c.hidden) continue;
-        const b = link(name, "", "k"); b.removeAttribute("target"); b.href = "#" + name;
-        b.onclick = (e) => { e.preventDefault(); exec(name); };
-        g.append(b, span(c.desc, "dim"));
-      }
+      for (const [name, c] of Object.entries(CMDS)) if (!c.hidden) g.append(cmdLink(name, name), span(c.desc, "dim"));
       return [line([["Commands", "add"], ["  (tab completes, ↑ ↓ for history)", "dim"]]), g];
     }},
     about: { desc: "who I am", run: () => section("About", [
       ...S.about.map((t) => line(t, "para")),
       line([["  focus", "k"], ": ", [S.focus, "v"]]),
     ])},
-    experience: { desc: "where I've worked", run: () => section("Experience", S.experience.flatMap((j) => {
-      const top = kv("", "");
-      top.replaceChildren(span(". ", "cc"), span(j.role, "k"), span(" @ ", "cc"), span(j.org, "v"), span("", "lead"), span(j.dates, "val"));
-      return [top, ...j.points.map((p) => line([["> ", "cc"], p], "indent"))];
-    }))},
+    experience: { desc: "where I've worked", run: () => section("Experience", S.experience.flatMap((j) => [
+      row([span(j.role, "k"), span(" @ ", "cc"), span(j.org, "v")], span(j.dates)),
+      ...j.points.map((p) => line([["> ", "cc"], p], "indent")),
+    ]))},
     education: { desc: "where I study", run: () => section("Education", S.education.flatMap((e) => [
       kv(e.school, e.dates, ""),
       line([["> ", "cc"], e.course, ...(e.note ? [[" | ", "cc"], [e.note, "add"]] : [])], "indent"),
@@ -120,7 +157,7 @@
     skills: { desc: "languages and tools", run: () => section("Skills", [
       ...S.skills.map(([k, n]) => kv(k, bar(n))),
       blank(),
-      kv("IDE", S.ide),
+      kv("IDE", S.ide || ""),
       ...S.languages.map(([k, v]) => kv(k, v)),
     ])},
     projects: { desc: "things I've built", run: () => section("Projects", S.projects.map((p) => {
@@ -130,24 +167,15 @@
       return d;
     }))},
     certs: { desc: "certifications and awards", run: () => [
-      ...section("Certifications", S.certs.map(([who, what, when]) => {
-        const r = kv("", "");
-        r.replaceChildren(span(". ", "cc"), span(who, "k w"), span(what), span("", "lead"), span(when, "v val"));
-        return r;
-      })),
+      ...section("Certifications", S.certs.map(([who, what, when]) => row([span(who, "k w"), span(what)], span(when, "v")))),
       ...CMDS.awards.run(),
     ]},
     awards: { desc: "awards", run: () => section("Awards", S.awards.map((a) => line([["* ", "add"], a], "indent")))},
     hobbies: { desc: "off the clock", run: () => section("Hobbies", S.hobbies.map(([k, v]) => kv(k, v)))},
-    contact: { desc: "how to reach me", run: () => {
-      const rows = S.contact.map(([k, label, href]) => kv(k, href ? link(label, href) : label));
-      if (S.cvFile) {
-        const c = link("type cv to view", "", "k"); c.removeAttribute("target"); c.href = "#cv";
-        c.onclick = (e) => { e.preventDefault(); exec("cv"); };
-        rows.push(kv("CV", c));
-      }
-      return section("Contact", rows);
-    }},
+    contact: { desc: "how to reach me", run: () => section("Contact", [
+      ...contactRows(),
+      ...(S.cvFile ? [kv("CV", cmdLink("type cv to view", "cv"))] : []),
+    ])},
     github: { desc: "live GitHub stats", run: githubStats },
     cv: { desc: "view my CV", run: () => {
       if (!S.cvFile) return [line(["My full CV is on ", link("LinkedIn", S.contact.find((c) => c[0] === "LinkedIn")?.[2] || ""), "."])];
@@ -156,19 +184,23 @@
       frame.src = S.cvFile; frame.title = "Jia Wang's CV"; frame.loading = "lazy";
       return section("CV", [line([["  ", ""], link("open in a new tab", S.cvFile), ["  ·  ", "cc"], dl]), frame]);
     }},
-    neofetch: { desc: "show the header again", run: () => { drawFetch(); window.scrollTo({ top: 0, behavior: "smooth" }); return [line([["Scrolled up to the header.", "dim"]])]; }},
-    ls: { desc: "list files", run: () => [line(["about.txt  experience.log  education.txt  skills.json  ",
-      ["projects/", "v"], "  certs.txt  awards.txt  hobbies.txt  contact.txt  cv.pdf"])] },
+    neofetch: { desc: "show the header again", run: () => {
+      drawFetch();
+      stopFollowing();                       // going up on purpose, so don't drag the page back down
+      scrollTo({ top: 0, behavior: calm() ? "auto" : "smooth" });
+      return [line([["Scrolled up to the header.", "dim"]])];
+    }},
+    ls: { desc: "list files", run: () => [line(Object.values(FILES).flatMap((f) => [[f, f.endsWith("/") ? "v" : ""], "  "]))] },
     cat: { desc: "read a file, e.g. cat about.txt", run: (args) => {
-      const f = (args[0] || "").replace(/\/$/, "").replace(/\.\w+$/, "");
+      const f = (args[0] || "").replace(/\/$/, "").replace(/\.\w+$/, "").toLowerCase();
       if (!f) return [line([["cat: name a file. Try ", "dim"], ["ls", "k"]])];
-      if (CMDS[f] && FILES.includes(f)) return CMDS[f].run([]);
+      if (f in FILES) return CMDS[f].run([]);
       return [line([[`cat: ${args[0]}: No such file`, "del"]])];
     }},
     open: { desc: "open a link, e.g. open github", run: (args) => {
       const c = S.contact.find((x) => x[0].toLowerCase() === (args[0] || "").toLowerCase());
       if (!c || !c[2]) return [line([["usage: open " + S.contact.filter((x) => x[2]).map((x) => x[0].toLowerCase()).join(" | "), "dim"]])];
-      try { window.open(c[2], "_blank", "noopener"); } catch {}
+      window.open(c[2], "_blank", "noopener");
       return [line(["Opening ", link(c[1], c[2]), " ..."])];
     }},
     history: { desc: "past commands", run: () => hist.length
@@ -182,31 +214,38 @@
     sudo: { hidden: true, run: () => [line([[`${S.user} is not in the sudoers file. This incident will be reported.`, "del"]])] },
     exit: { hidden: true, run: () => [line([["There's no exit, only ", "dim"], ["contact", "k"], [".", "dim"]])] },
   };
-  const FILES = ["cv", "about", "experience", "education", "skills", "projects", "certs", "awards", "hobbies", "contact"];
-  const ALIAS = { exp: "experience", work: "experience", edu: "education", study: "education", proj: "projects", certifications: "certs",
-    "?": "help", man: "help", cls: "clear", gh: "github", resume: "cv", fetch: "neofetch" };
+  // anything here can be opened straight from a link, like wangwavy.github.io/#projects
+  const ROUTES = [...Object.keys(FILES), "github"];
 
-  // ---------- live GitHub stats ----------
+  // ---------- github stats ----------
+  // same numbers as my github card. its action refreshes card_stats.json, and I fall back to the
+  // copy saved in data.js if that can't be reached (or comes back weird).
+  const getJSON = (url, opts = {}) => {
+    const signal = AbortSignal.timeout?.(6000);
+    return fetch(url, { ...opts, signal }).then((r) => (r.ok ? r.json() : Promise.reject(r.status)));
+  };
+  const sane = (g) => g && ["repos", "stars", "commits", "followers", "additions", "deletions"].every((k) => Number.isFinite(g[k]));
   async function githubStats() {
-    // The same numbers as the GitHub card: its card_stats.json is refreshed by the card's GitHub Action.
-    const getJSON = (url, opts) => fetch(url, opts).then((r) => (r.ok ? r.json() : Promise.reject(r.status)));
     const n = (x) => Number(x || 0).toLocaleString("en");
-    let g = null, live = true;
-    try { g = await getJSON(S.githubStatsUrl, { cache: "no-store" }); } catch { g = S.githubSaved; live = false; }
+    let g = null;
+    try { g = await getJSON(S.githubStatsUrl || `https://raw.githubusercontent.com/${S.handle}/${S.handle}/main/card_stats.json`, { cache: "no-store" }); } catch {}
+    const live = sane(g);
+    if (!live) g = S.githubSaved;
     const loc = el("span");
-    loc.append(span(n(g.additions - g.deletions), "v"), span(" ( ", ""), span(n(g.additions) + "++", "add"),
-      span(", ", ""), span(n(g.deletions) + "--", "del"), span(" )", ""));
+    loc.append(span(n(g.additions - g.deletions), "v"), span(" ( "), span(n(g.additions) + "++", "add"),
+      span(", "), span(n(g.deletions) + "--", "del"), span(" )"));
+    const when = g.updated ? ` ${g.updated}` : "";
     const rows = [
       kv("Repos", `${n(g.repos)} {Contributed: ${n(g.contributed ?? g.repos)}}`),
       kv("Stars", n(g.stars)),
       kv("Commits", n(g.commits)),
       kv("Followers", n(g.followers)),
       kv("Lines of Code", loc),
-      line([["  " + (live ? `Updated ${g.updated}.` : `Live stats didn't load, so these are from ${g.updated}. Run github again to retry.`), "dim"]]),
+      line([["  " + (live ? `Updated${when}.` : `Live stats didn't load, so these are from${when || " earlier"}. Run github again to retry.`), "dim"]]),
     ];
-    // recently pushed public repos, if GitHub's API answers
+    // my most recently pushed public repos, if github's api feels like answering
     try {
-      const repos = await getJSON(`https://api.github.com/users/${S.handle}/repos?sort=pushed&per_page=100`,
+      const repos = await getJSON(`https://api.github.com/users/${S.handle}/repos?sort=pushed&per_page=20`,
         { headers: { Accept: "application/vnd.github+json" } });
       const recent = repos.filter((r) => !r.fork).slice(0, 5);
       if (recent.length) rows.push(blank(), line([["Recently pushed:", "dim"]]),
@@ -218,23 +257,49 @@
     return section(live ? "GitHub (live)" : "GitHub", rows);
   }
 
-  // ---------- run a command ----------
+  // ---------- auto-scroll ----------
+  // keeps new output in view while it types out. it follows the prompt down, but stops once the top
+  // of the output would slide under the title bar, so a long section still starts where you can read it.
+  // scroll up yourself and it backs off until the next command.
+  const titleBar = $(".bar");
+  let following = false, target = null, chase = 0;
+  const gap = () => {
+    const below = form.getBoundingClientRect().bottom - (chips.getBoundingClientRect().top - 12);
+    const above = target.getBoundingClientRect().top - (titleBar.getBoundingClientRect().bottom + 8);
+    return Math.min(below, above);
+  };
+  const chaseFrame = () => {
+    chase = 0;
+    if (!following || !target?.isConnected) return;
+    const d = gap();
+    if (d < 1) return;
+    const y = scrollY;
+    scrollBy(0, calm() ? d : Math.max(1, d * .22));   // eases in, a fifth of the way each frame
+    if (scrollY !== y) chase = requestAnimationFrame(chaseFrame);   // hit the bottom of the page, nothing left to do
+  };
+  const nudge = () => { if (following && !chase) chase = requestAnimationFrame(chaseFrame); };
+  const followBlock = (blk) => { target = blk; following = true; nudge(); };
+  const stopFollowing = () => { following = false; };
+  addEventListener("wheel", (e) => { if (e.deltaY < 0) stopFollowing(); }, { passive: true });
+  addEventListener("touchmove", (e) => { if (!chips.contains(e.target)) stopFollowing(); }, { passive: true });
+  addEventListener("keydown", (e) => { if (["PageUp", "Home"].includes(e.key) && e.target !== input) stopFollowing(); });
+
+  // ---------- running a command ----------
   const hist = [];
   let hpos = 0;
-  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-
   async function exec(raw, { echo = true, record = true } = {}) {
     const text = raw.trim();
-    if (record && text) { hist.push(text); }
+    if (record && text && hist[hist.length - 1] !== text) { hist.push(text); if (hist.length > 200) hist.shift(); }
     hpos = hist.length;
     const [first = "", ...args] = text.split(/\s+/);
     const name = ALIAS[first.toLowerCase()] || first.toLowerCase();
-    const cmd = CMDS[name];
-    if (typeof mark === "function" && cmd) mark(name === "clear" ? "" : name);
+    const cmd = Object.hasOwn(CMDS, name) ? CMDS[name] : null;
+    if (cmd) mark(name === "clear" ? "" : name);
 
     const blk = el("div", "blk");
-    if (echo) blk.append(line([["jia@wang", "add"], ":", ["~", "v"], "$ ", text], "echo"));
+    if (echo) blk.append(line([[PROMPT, "add"], ":", ["~", "v"], "$ ", text], "echo"));
     out.append(blk);
+    followBlock(blk);
     if (!text) return;
 
     let nodes;
@@ -244,23 +309,29 @@
     } else {
       const wait = line([["working", "dim"]], "spin");
       blk.append(wait);
+      nudge();
       nodes = await cmd.run(args);
       wait.remove();
-      if (nodes === null) return;  // clear
-      if (FILES.includes(name) && location.hash !== "#" + name) {
+      if (nodes === null) return;          // that was clear
+      if (ROUTES.includes(name) && location.hash !== "#" + name) {
         try { history.replaceState(null, "", "#" + name); } catch {}
       }
     }
-    for (const n of nodes) blk.append(n);
-    const tall = blk.offsetHeight > window.innerHeight * 0.6;
-    (tall ? blk : form).scrollIntoView({ block: tall ? "start" : "end", behavior: reduce ? "auto" : "smooth" });
-    if (!reduce) await stream(nodes);
+    if (!blk.isConnected) return;          // someone cleared the screen while this was loading
+    blk.append(...nodes);
+    nudge();
+    if (!calm()) {
+      blk.setAttribute("aria-busy", "true");   // screen readers wait for the finished text
+      await stream(nodes);
+      blk.removeAttribute("aria-busy");
+    }
   }
 
-  // ---------- AI-style streaming: text appears a few letters at a time ----------
-  // Fast on purpose (about 0.7s for any answer). A key press or tap shows it all at once.
+  // ---------- text types itself out, AI style ----------
+  // quick on purpose (about 0.7s for anything). any key or tap shows the whole thing at once.
   let skip = null;
   function stream(nodes) {
+    skip?.();                                // finish whatever was still typing first
     const texts = [];
     for (const n of nodes) {
       const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT);
@@ -269,10 +340,10 @@
     const total = texts.reduce((s, t) => s + t[1].length, 0);
     if (!total) return Promise.resolve();
     for (const [t] of texts) t.data = "";
-    const per = Math.max(2, Math.ceil(total / 42));   // 42 frames, about 0.7s
-    let i = 0, shown = 0;
+    const per = Math.max(2, Math.ceil(total / 42));   // 42 frames, roughly 0.7s
+    let i = 0;
     return new Promise((done) => {
-      const finish = () => { for (const [t, full] of texts) t.data = full; skip = null; done(); };
+      const finish = () => { for (const [t, full] of texts) t.data = full; if (skip === finish) skip = null; done(); };
       skip = finish;
       const tick = () => {
         if (skip !== finish) return;
@@ -281,222 +352,248 @@
           const [t, full] = texts[i];
           const take = Math.min(budget, full.length - t.data.length);
           t.data = full.slice(0, t.data.length + take);
-          budget -= take; shown += take;
+          budget -= take;
           if (t.data.length === full.length) i++;
         }
+        nudge();
         if (i >= texts.length) finish(); else requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
     });
   }
-  addEventListener("keydown", () => skip && skip());
-  addEventListener("pointerdown", () => skip && skip());
+  addEventListener("keydown", () => skip?.());
+  addEventListener("pointerdown", () => skip?.());
 
-  // a button "types" its command into the prompt first, like a person would
-  let busy = false;
+  // the buttons "type" their command into the prompt first, like a person would.
+  // tapping another one mid-type just switches to the newer one.
+  let typing = 0;
   async function typeAndRun(c) {
-    if (skip) skip();
-    if (busy) return;
-    if (reduce) return exec(c);
-    busy = true;
+    skip?.();
+    const me = ++typing;
+    if (calm()) return exec(c);
     input.value = "";
-    for (const ch of c) { input.value += ch; await new Promise((r) => setTimeout(r, 22)); }
+    for (const ch of c) {
+      input.value += ch;
+      await new Promise((r) => setTimeout(r, 22));
+      if (me !== typing) return;
+    }
     input.value = "";
-    busy = false;
     exec(c);
   }
 
-  // ---------- input ----------
+  // ---------- typing ----------
   form.addEventListener("submit", (e) => {
     e.preventDefault();
+    typing++;                                // a real enter beats a button that's still typing
     const v = input.value;
     input.value = "";
     exec(v);
   });
+  const completions = (parts) => parts.length === 1
+    ? Object.keys(CMDS).filter((k) => !CMDS[k].hidden)
+    : { cat: Object.values(FILES), open: S.contact.filter((c) => c[2]).map((c) => c[0].toLowerCase()) }[parts[0]] || [];
   input.addEventListener("keydown", (e) => {
     if (e.key === "ArrowUp") { e.preventDefault(); if (hpos > 0) input.value = hist[--hpos]; }
     else if (e.key === "ArrowDown") { e.preventDefault(); hpos = Math.min(hist.length, hpos + 1); input.value = hist[hpos] || ""; }
     else if (e.key === "Tab") {
       e.preventDefault();
       const parts = input.value.split(" ");
-      const pool = parts.length > 1
-        ? ({ cat: FILES.map((f) => f + (f === "projects" ? "/" : f === "experience" ? ".log" : f === "skills" ? ".json" : ".txt")),
-             open: S.contact.filter((c) => c[2]).map((c) => c[0].toLowerCase()) }[parts[0]] || [])
-        : Object.keys(CMDS).filter((k) => !CMDS[k].hidden);
       const last = parts[parts.length - 1];
-      const hits = pool.filter((p) => p.startsWith(last));
+      const hits = completions(parts).filter((p) => p.startsWith(last));
       if (hits.length === 1) { parts[parts.length - 1] = hits[0]; input.value = parts.join(" ") + (parts.length === 1 ? " " : ""); }
-      else if (hits.length > 1) out.append(line([[hits.join("   "), "dim"]]));
+      else if (hits.length > 1) { const l = line([[hits.join("   "), "dim"]]); out.append(l); followBlock(l); }
     }
     else if (e.key === "l" && e.ctrlKey) { e.preventDefault(); out.replaceChildren(); mark(""); }
   });
-  // click anywhere in the terminal (not on a link or text selection) to type
+  // click anywhere in the terminal to start typing (but not on links, buttons or while selecting text)
   term.addEventListener("click", (e) => {
-    if (e.target.closest("a, button") || String(getSelection()) || !matchMedia("(pointer: fine)").matches) return;
+    if (e.target.closest("a, button, iframe") || String(getSelection()) || !prefers("(pointer: fine)")) return;
     input.focus({ preventScroll: true });
   });
 
-  // ---------- buttons ----------
-  const chips = $("#chips");
-  // [label, command]: short labels so they fit evenly on a phone
+  // ---------- the bottom bar ----------
+  // [label, command]. short labels so 5 fit across on a phone
   const TABS = [["about", "about"], ["projects", "projects"], ["skills", "skills"], ["work", "experience"], ["study", "education"],
     ["certs", "certs"], ["contact", "contact"], ["github", "github"], ["help", "help"], ["clear", "clear"]];
-  for (const [label, c] of TABS) {
+  const thumb = el("span", "thumb");
+  thumb.setAttribute("aria-hidden", "true");
+  chips.append(thumb);
+  const BTNS = TABS.map(([label, c]) => {
     const b = el("button", "", label);
     b.type = "button";
     b.dataset.cmd = c;
-    b.onclick = () => typeAndRun(c);
+    b.onclick = () => typeAndRun(c);         // keyboard + screen readers land here
     chips.append(b);
-  }
-  // highlight the button for the section on screen, like a selected tab.
-  // The highlight is a drop of glass moved by a small spring simulation: it glides between buttons,
-  // lifts and follows a press-and-drag, and a flick sends it sliding with momentum until it settles
-  // on a command, which then runs.
-  const thumb = el("span", "thumb");
-  thumb.setAttribute("aria-hidden", "true");
-  chips.prepend(thumb);
-  const btns = () => [...chips.querySelectorAll("button")];
-  const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const center = (b) => ({ x: b.offsetLeft + b.offsetWidth / 2, y: b.offsetTop + b.offsetHeight / 2 });
-  // nearest button to a point in the bar's own coordinates (so a press in the gaps still counts)
+    return b;
+  });
+
+  // the highlight is its own little drop of glass, moved by a tiny spring sim. it glides between
+  // buttons, lifts and follows your finger when you drag, and if you flick it, it slides, bounces
+  // off the ends, settles on whatever command it stops at and runs it. a fun little easter egg.
+  // button positions only change on resize, so I measure them once and keep them around.
+  let boxes = [], barW = 0, barH = 0;
+  const measure = () => {
+    boxes = BTNS.map((b) => ({ b, x: b.offsetLeft + b.offsetWidth / 2, y: b.offsetTop + b.offsetHeight / 2, w: b.offsetWidth, h: b.offsetHeight }));
+    barW = chips.clientWidth; barH = chips.clientHeight;
+  };
+  const box = (b) => boxes.find((o) => o.b === b);
+  // closest button to a point (so pressing in the little gaps still counts)
   const nearest = (x, y) => {
     let best = null, bd = Infinity;
-    for (const b of btns()) { const c = center(b), d = Math.hypot((c.x - x) / b.offsetWidth, (c.y - y) / b.offsetHeight); if (d < bd) { bd = d; best = b; } }
+    for (const o of boxes) { const d = Math.hypot((o.x - x) / o.w, (o.y - y) / o.h); if (d < bd) { bd = d; best = o.b; } }
     return best;
   };
   const local = (e) => { const r = chips.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
 
   const P = { x: 0, y: 0, vx: 0, vy: 0, s: 1, vs: 0, w: 0, h: 0, shown: false };
-  let mode = "rest";           // rest | press | drag | coast | land
-  const LIFT = 1.1;
-  const isClear = (b) => b && b.dataset.cmd === "clear";
-  // keeps the glass inside the bar: past an edge it gives a little, like a rubber band, then stops
-  const band = (v, lo, hi) => v < lo ? lo - Math.min(3, (lo - v) * .15) : v > hi ? hi + Math.min(3, (v - hi) * .15) : v;
-  const limits = (s) => { const hw = P.w * s / 2 + 4, hh = P.h * s / 2 + 3; return { lx: hw, hx: chips.clientWidth - hw, ly: hh, hy: chips.clientHeight - hh }; };
+  const LIFT = 1.1;                          // how much it swells when picked up
+  let mode = "rest";                         // rest | press | drag | coast | land
   let current = null, goal = null, finger = null, onLand = null, raf = 0, last = 0;
+  const isClear = (b) => b?.dataset.cmd === "clear";
+  // keeps it inside the bar. past an edge it gives a tiny bit, like a rubber band, then stops
+  const band = (v, lo, hi) => v < lo ? lo - Math.min(3, (lo - v) * .15) : v > hi ? hi + Math.min(3, (v - hi) * .15) : v;
+  const limits = (s) => { const hw = P.w * s / 2 + 4, hh = P.h * s / 2 + 3; return { lx: hw, hx: barW - hw, ly: hh, hy: barH - hh }; };
+  const spring = (pos, vel, to, k, c, dt) => { vel += (-k * (pos - to) - c * vel) * dt; return [pos + vel * dt, vel]; };
   const kick = () => { if (!raf) { last = performance.now(); raf = requestAnimationFrame(step); } };
-  const spring = (pos, vel, to, k, c, dt) => { const a = -k * (pos - to) - c * vel; vel += a * dt; return [pos + vel * dt, vel]; };
+  const swell = new Map();                   // last scale I gave each label, so I only touch the ones that change
+
   const paint = () => {
-    const sp = Math.hypot(P.vx, P.vy), st = reduceMotion() ? 0 : Math.min(.22, sp / 4000);
-    const ang = sp > 1 ? Math.abs(P.vx) / sp : 1;          // stretch along the direction of travel
-    const sx = P.s * (1 + st * ang - st * .5 * (1 - ang)), sy = P.s * (1 + st * (1 - ang) - st * .5 * ang);
+    const sp = Math.hypot(P.vx, P.vy), st = calm() ? 0 : Math.min(.22, sp / 4000);
+    const along = sp > 1 ? Math.abs(P.vx) / sp : 1;   // stretch the way it's moving, squash the other way
+    const sx = P.s * (1 + st * along - st * .5 * (1 - along)), sy = P.s * (1 + st * (1 - along) - st * .5 * along);
     thumb.style.width = P.w + "px"; thumb.style.height = P.h + "px";
-    thumb.style.transform = `translate(${P.x - P.w / 2}px, ${P.y - P.h / 2}px) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
+    thumb.style.transform = `translate(${(P.x - P.w / 2).toFixed(2)}px, ${(P.y - P.h / 2).toFixed(2)}px) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
     thumb.classList.toggle("on", P.shown);
-    // labels swell as the glass passes over them, like looking through a lens
-    const lifted = mode === "drag" || mode === "coast";
-    for (const b of btns()) {
-      const c = center(b), o = Math.max(0, 1 - Math.abs(c.x - P.x) / b.offsetWidth) * Math.max(0, 1 - Math.abs(c.y - P.y) / b.offsetHeight);
-      b.style.transform = lifted && o > 0 && !reduceMotion() ? `scale(${(1 + .14 * o).toFixed(3)})` : "";
+    // labels swell a little as the glass passes over them, like looking through a lens
+    const lifted = (mode === "drag" || mode === "coast") && !calm();
+    for (const o of boxes) {
+      const over = lifted ? Math.max(0, 1 - Math.abs(o.x - P.x) / o.w) * Math.max(0, 1 - Math.abs(o.y - P.y) / o.h) : 0;
+      const s = Math.round(over * 140) / 1000;
+      if (swell.get(o.b) !== s) { swell.set(o.b, s); o.b.style.transform = s ? `scale(${1 + s})` : ""; }
     }
   };
-  const jump = (b) => { const c = center(b); Object.assign(P, { x: c.x, y: c.y, vx: 0, vy: 0, w: b.offsetWidth, h: b.offsetHeight }); };
+  const jump = (b) => { const o = box(b); Object.assign(P, { x: o.x, y: o.y, vx: 0, vy: 0, w: o.w, h: o.h }); };
+
   function step(now) {
     const dt = Math.min(.032, (now - last) / 1000); last = now;
-    const box = { w: chips.clientWidth, h: chips.clientHeight };
     let sTo = 1;
     if (mode === "drag" && finger) {
-      // follows the finger closely, with just enough lag to feel like it has weight, but stays in the bar
-      const L = limits(LIFT);
+      // stays right under the finger, with just enough lag to feel like it has some weight
+      const L = limits(LIFT), o = box(nearest(P.x, P.y));
       [P.x, P.vx] = spring(P.x, P.vx, band(finger.x, L.lx, L.hx), 900, 45, dt);
       [P.y, P.vy] = spring(P.y, P.vy, band(finger.y, L.ly, L.hy), 900, 45, dt);
+      P.w += (o.w - P.w) * .3; P.h += (o.h - P.h) * .3;
       sTo = LIFT;
-      const nb = nearest(P.x, P.y); P.w += (nb.offsetWidth - P.w) * .3; P.h += (nb.offsetHeight - P.h) * .3;
     } else if (mode === "coast") {
-      // a flick keeps it sliding; friction slows it and the ends of the bar bounce it back
-      const f = Math.pow(.04, dt);                          // keeps 4% of its speed after one second
-      P.vx *= f; P.vy *= f; P.x += P.vx * dt; P.y += P.vy * dt;
+      // after a flick: friction slows it down and the ends bounce it back
+      P.vx *= Math.pow(.04, dt); P.vy *= Math.pow(.04, dt);   // keeps 4% of its speed after a second
+      P.x += P.vx * dt; P.y += P.vy * dt;
       const L = limits(LIFT);
       if (P.x < L.lx) { P.x = L.lx; P.vx = Math.abs(P.vx) * .55; } else if (P.x > L.hx) { P.x = L.hx; P.vx = -Math.abs(P.vx) * .55; }
       if (P.y < L.ly) { P.y = L.ly; P.vy = Math.abs(P.vy) * .55; } else if (P.y > L.hy) { P.y = L.hy; P.vy = -Math.abs(P.vy) * .55; }
       sTo = LIFT;
       if (Math.hypot(P.vx, P.vy) < 260) { goal = nearest(P.x, P.y); mode = "land"; }
     } else if (goal) {
-      // land and rest: a slightly bouncy spring onto the button
-      const c = center(goal);
-      [P.x, P.vx] = spring(P.x, P.vx, c.x, 340, 26, dt);
-      [P.y, P.vy] = spring(P.y, P.vy, c.y, 340, 26, dt);
-      P.w += (goal.offsetWidth - P.w) * .25; P.h += (goal.offsetHeight - P.h) * .25;
-      sTo = mode === "land" ? 1.06 : mode === "press" ? 1.06 : 1;
-      if (mode === "land" && Math.hypot(c.x - P.x, c.y - P.y) < 3 && Math.hypot(P.vx, P.vy) < 60) {
-        mode = "rest"; const run = onLand; onLand = null; run && run(goal);
+      // gliding onto a button with a little bounce
+      const o = box(goal);
+      [P.x, P.vx] = spring(P.x, P.vx, o.x, 340, 26, dt);
+      [P.y, P.vy] = spring(P.y, P.vy, o.y, 340, 26, dt);
+      P.w += (o.w - P.w) * .25; P.h += (o.h - P.h) * .25;
+      sTo = mode === "rest" ? 1 : 1.06;
+      if (mode === "land" && Math.hypot(o.x - P.x, o.y - P.y) < 3 && Math.hypot(P.vx, P.vy) < 60) {
+        mode = "rest";
+        const go = onLand; onLand = null;
+        go?.(goal);
       }
     }
     [P.s, P.vs] = spring(P.s, P.vs, sTo, 500, 30, dt);
     paint();
-    const c = goal && center(goal);
-    const still = mode === "rest" && (!goal || (Math.abs(c.x - P.x) < .3 && Math.abs(c.y - P.y) < .3 && Math.abs(P.vx) < 5 && Math.abs(P.vy) < 5)) && Math.abs(P.s - 1) < .002 && Math.abs(P.vs) < .01;
-    if (still) { if (goal) jump(goal); P.s = 1; P.vs = 0; paint(); raf = 0; } else raf = requestAnimationFrame(step);
+    // stop the loop once it's settled (also while a finger is just resting on a button)
+    const o = goal && box(goal);
+    const settled = (mode === "rest" || mode === "press")
+      && (!o || (Math.abs(o.x - P.x) < .3 && Math.abs(o.y - P.y) < .3 && Math.abs(P.vx) < 5 && Math.abs(P.vy) < 5))
+      && Math.abs(P.s - sTo) < .002 && Math.abs(P.vs) < .01;
+    if (!settled) { raf = requestAnimationFrame(step); return; }
+    raf = 0;
+    if (o) { P.x = o.x; P.y = o.y; P.vx = P.vy = 0; }
+    P.s = sTo; P.vs = 0; paint();
   }
-  // show the glass on a button; it glides there if it's already showing, or appears in place if not
+
+  // puts the glass on a button: glides there if it's already showing, otherwise just appears
   const select = (b) => {
     current = b;
-    for (const x of btns()) x.setAttribute("aria-current", x === b ? "true" : "false");
-    if (mode === "press" || mode === "drag" || mode === "coast" || mode === "land") return;
+    for (const x of BTNS) x.setAttribute("aria-current", x === b ? "true" : "false");
+    if (mode !== "rest") return;             // mid-gesture, the gesture decides where it goes
     goal = b;
     if (!b) { P.shown = false; paint(); return; }
-    if (!P.shown || reduceMotion()) { jump(b); P.shown = true; paint(); if (reduceMotion()) return; }
-    mode = "rest"; kick();
+    if (!P.shown || calm()) { jump(b); P.shown = true; paint(); if (calm()) return; }
+    kick();
   };
-  const mark = (name) => select(btns().find((b) => b.dataset.cmd === name) || null);
-  if (window.ResizeObserver) new ResizeObserver(() => { if (goal && mode === "rest") { jump(goal); paint(); } }).observe(chips);
+  const mark = (name) => select(BTNS.find((b) => b.dataset.cmd === name) || null);
+  const relayout = () => { measure(); if (goal && mode === "rest") { jump(goal); paint(); } };
+  if (window.ResizeObserver) new ResizeObserver(afterFrame(relayout)).observe(chips);
+  else addEventListener("resize", afterFrame(relayout));
+  measure();
 
-  // press, drag and flick
+  // press, drag, flick
   let press = null;
-  // clear isn't a section, so the glass never travels to it: it just fades out where it is
+  // clear isn't a section, so the glass never travels to it. it just fades out where it is
   const run = (b) => { if (!isClear(b)) select(b); typeAndRun(b.dataset.cmd); };
   chips.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || press) return;     // one finger at a time
+    if (!boxes.length || !barW) measure();
     const p = local(e), b = nearest(p.x, p.y);
     if (!b) return;
     chips.setPointerCapture?.(e.pointerId);
-    press = { x0: p.x, y0: p.y, moved: false, hist: [{ ...p, t: performance.now() }] };
-    if (reduceMotion()) return;
-    press.b = b; onLand = null;
-    if (isClear(b)) return;                                 // pressing clear leaves the glass alone
-    // a press glides the glass gently to that button and swells it a little; dragging takes over once you move
+    press = { id: e.pointerId, x0: p.x, y0: p.y, moved: false, hist: [{ ...p, t: performance.now() }] };
+    if (calm() || isClear(b)) return;        // pressing clear leaves the glass alone
+    // a press glides it gently to that button and swells it a bit; dragging takes over once you move
+    onLand = null;
     if (!P.shown) { jump(b); P.s = .9; P.shown = true; }
     goal = b; mode = "press";
     thumb.classList.add("lift"); kick();
   });
   chips.addEventListener("pointermove", (e) => {
-    if (!press) return;
+    if (!press || e.pointerId !== press.id) return;
     const p = local(e);
+    press.hist.push({ ...p, t: performance.now() }); if (press.hist.length > 6) press.hist.shift();
     if (!press.moved && Math.hypot(p.x - press.x0, p.y - press.y0) > 6) {
       press.moved = true;
-      if (reduceMotion()) return;
+      if (calm()) return;
       if (!P.shown) { jump(nearest(p.x, p.y)); P.s = .9; P.shown = true; }
       mode = "drag"; thumb.classList.add("lift");
     }
-    press.hist.push({ ...p, t: performance.now() }); if (press.hist.length > 6) press.hist.shift();
-    finger = p; kick();
+    if (press.moved && !calm()) { finger = p; kick(); }
   });
   const release = (go) => (e) => {
-    if (!press) return;
-    const p = e.clientX === undefined ? press.hist[press.hist.length - 1] : local(e), was = press;
+    if (!press || e.pointerId !== press.id) return;
+    const was = press, p = e.clientX === undefined ? was.hist[was.hist.length - 1] : local(e);
     press = null; finger = null; thumb.classList.remove("lift");
     if (!go) { mode = "rest"; goal = current; P.shown = !!current; kick(); return; }
-    if (reduceMotion() || !was.moved) { mode = "rest"; return run(nearest(p.x, p.y)); }
-    // release speed from the last few moves
-    // (only moves from the last tenth of a second count, so holding still before letting go means no slide)
+    if (calm() || !was.moved) { mode = "rest"; run(nearest(p.x, p.y)); return; }
+    // how fast it was thrown, from the last tenth of a second only
+    // (so holding still before letting go means it just drops where you are)
     const now = performance.now(), recent = was.hist.filter((h) => now - h.t < 100);
     if (recent.length > 1) {
       const a = recent[0], z = recent[recent.length - 1], dt = Math.max(16, z.t - a.t) / 1000;
       P.vx = (z.x - a.x) / dt; P.vy = (z.y - a.y) / dt;
-    } else { P.vx = 0; P.vy = 0; }
+    } else P.vx = P.vy = 0;
     mode = "coast"; onLand = run; kick();
   };
   chips.addEventListener("pointerup", release(true));
   chips.addEventListener("pointercancel", release(false));
-  // pointer presses are handled above; this stops the browser's own click from running a button twice
+  chips.addEventListener("lostpointercapture", release(false));
+  // the pointer stuff above already ran the button, so eat the browser's own click (keyboard clicks still go through)
   chips.addEventListener("click", (e) => { if (e.detail > 0) { e.preventDefault(); e.stopPropagation(); } }, true);
 
   // ---------- light / dark ----------
-  // Starts on the device's own setting; the button in the title bar switches it and remembers the choice.
+  // starts on whatever the device uses and keeps following it, until you hit the sun/moon button.
+  // after that your pick sticks (index.html reads it back before the page paints).
   const root = document.documentElement;
   const themeBtn = $("#theme");
-  const deviceTheme = () => (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
-  const shownTheme = () => root.dataset.theme || deviceTheme();
+  const systemTheme = () => (prefers("(prefers-color-scheme: light)") ? "light" : "dark");
+  const savedTheme = () => { try { const t = localStorage.getItem("theme"); return t === "light" || t === "dark" ? t : null; } catch { return null; } };
+  const shownTheme = () => root.dataset.theme || systemTheme();
   const paintThemeBtn = () => {
     const next = shownTheme() === "dark" ? "light" : "dark";
     themeBtn.setAttribute("aria-label", `Switch to ${next} mode`);
@@ -508,8 +605,9 @@
     try { localStorage.setItem("theme", t); } catch {}
     paintThemeBtn();
   };
+  root.dataset.theme ||= systemTheme();
   themeBtn.onclick = () => setTheme(shownTheme() === "dark" ? "light" : "dark");
-  matchMedia("(prefers-color-scheme: light)").addEventListener?.("change", paintThemeBtn);
+  matchMedia("(prefers-color-scheme: light)").addEventListener?.("change", () => { if (!savedTheme()) { root.dataset.theme = systemTheme(); paintThemeBtn(); } });
   paintThemeBtn();
   CMDS.theme = {
     desc: "switch light / dark mode (or: theme light, theme dark)",
@@ -520,103 +618,93 @@
     },
   };
 
-  // ---------- pointer glow ----------
-  // With a mouse or pen, the glass lights up around the pointer: a soft glow inside and a brighter
-  // rim where it comes close. Touch screens don't get it (there's no pointer hovering).
-  if (matchMedia("(hover: hover) and (pointer: fine)").matches && !reduceTransparency()) {
+  // ---------- mouse glow ----------
+  // with a mouse the glass lights up around the cursor: a soft glow inside, and the edge brightens
+  // as you get close. no hover on touch screens, so phones skip this.
+  if (prefers("(hover: hover) and (pointer: fine)") && !solid()) {
     const panes = [...document.querySelectorAll(".glass, .win")];
-    let pt = null, queued = false;
-    const glow = () => {
-      queued = false;
+    let pt = null;
+    const glow = afterFrame(() => {
       for (const g of panes) {
-        const r = g.getBoundingClientRect();
         if (!pt) { g.style.setProperty("--hl", 0); continue; }
-        const x = pt.x - r.left, y = pt.y - r.top;
-        const dx = Math.max(0, -x, x - r.width), dy = Math.max(0, -y, y - r.height), out = Math.hypot(dx, dy);
+        const r = g.getBoundingClientRect(), x = pt.x - r.left, y = pt.y - r.top;
+        const away = Math.hypot(Math.max(0, -x, x - r.width), Math.max(0, -y, y - r.height));
         g.style.setProperty("--mx", x + "px"); g.style.setProperty("--my", y + "px");
-        g.style.setProperty("--hl", out > 120 ? 0 : (1 - out / 120).toFixed(2));   // fades in as the pointer gets near
+        g.style.setProperty("--hl", away > 120 ? 0 : (1 - away / 120).toFixed(2));   // fades in as you get near
       }
-    };
-    const ask = () => { if (!queued) { queued = true; requestAnimationFrame(glow); } };
-    addEventListener("pointermove", (e) => { if (e.pointerType === "touch") return; pt = { x: e.clientX, y: e.clientY }; ask(); }, { passive: true });
-    document.documentElement.addEventListener("pointerleave", () => { pt = null; ask(); });
-    addEventListener("scroll", ask, { passive: true });
+    });
+    addEventListener("pointermove", (e) => { if (e.pointerType !== "touch") { pt = { x: e.clientX, y: e.clientY }; glow(); } }, { passive: true });
+    root.addEventListener("pointerleave", () => { pt = null; glow(); });
+    addEventListener("scroll", glow, { passive: true });
   }
 
-  // ---------- Liquid Glass lensing ----------
-  // Chromium can run an SVG filter on what's behind an element, so there the bars bend the page
-  // at their rounded edges like a glass lens. Other browsers keep the clear glass from style.css.
-  const lensOK = !reduceTransparency() && !!navigator.userAgentData?.brands?.some((b) => /Chromium/.test(b.brand));
-  function reduceTransparency() { return matchMedia("(prefers-reduced-transparency: reduce)").matches; }
-  const NS = "http://www.w3.org/2000/svg";
-  const defs = (() => {
-    const svg = document.createElementNS(NS, "svg");
+  // ---------- liquid glass lensing ----------
+  // chromium can run an svg filter on whatever's behind an element, so there the bars actually bend
+  // the page near their rounded edges like real glass. other browsers keep the plain glass from the css.
+  const lensOK = !solid() && !!navigator.userAgentData?.brands?.some((b) => /Chromium/.test(b.brand));
+  if (lensOK && window.ResizeObserver) {
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(NS, "svg"), defs = document.createElementNS(NS, "defs");
     svg.setAttribute("aria-hidden", "true");
     svg.style.cssText = "position:absolute;width:0;height:0;overflow:hidden";
-    const d = document.createElementNS(NS, "defs");
-    svg.append(d); document.body.append(svg);
-    return d;
-  })();
-  // displacement map: red = sideways shift, green = up/down shift, strongest right at the rim
-  const lensMap = (w, h, r, bezel) => {
-    const c = document.createElement("canvas"); c.width = w; c.height = h;
-    const g = c.getContext("2d"), img = g.createImageData(w, h), px = img.data;
-    const hx = w / 2, hy = h / 2;
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const qx = Math.abs(x + .5 - hx) - (hx - r), qy = Math.abs(y + .5 - hy) - (hy - r);
-      const ox = Math.max(qx, 0), oy = Math.max(qy, 0), ol = Math.hypot(ox, oy);
-      const sdf = ol + Math.min(Math.max(qx, qy), 0) - r;          // < 0 inside
-      let dx = 0, dy = 0;
-      const dist = -sdf;
-      if (dist > 0 && dist < bezel) {
+    svg.append(defs); document.body.append(svg);
+    // displacement map: red pushes sideways, green pushes up/down, strongest right at the rim
+    const lensMap = (w, h, r, bezel) => {
+      const c = document.createElement("canvas"); c.width = w; c.height = h;
+      const g = c.getContext("2d"), img = g.createImageData(w, h), px = img.data;
+      const hx = w / 2, hy = h / 2;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        px[i] = px[i + 1] = px[i + 2] = 128; px[i + 3] = 255;
+        const qx = Math.abs(x + .5 - hx) - (hx - r), qy = Math.abs(y + .5 - hy) - (hy - r);
+        const ox = Math.max(qx, 0), oy = Math.max(qy, 0), ol = Math.hypot(ox, oy);
+        const dist = r - ol - Math.min(Math.max(qx, qy), 0);     // how far inside the rounded edge
+        if (dist <= 0 || dist >= bezel) continue;
         let nx, ny;
         if (ol > 0) { nx = ox / ol; ny = oy / ol; } else if (qx > qy) { nx = 1; ny = 0; } else { nx = 0; ny = 1; }
         nx *= Math.sign(x + .5 - hx) || 1; ny *= Math.sign(y + .5 - hy) || 1;
-        const t = 1 - dist / bezel, m = t * t;                         // eases in toward the rim
-        dx = -nx * m; dy = -ny * m;
+        const m = (1 - dist / bezel) ** 2;                       // eases in toward the rim
+        px[i] = 128 - nx * m * 127; px[i + 1] = 128 - ny * m * 127;
       }
-      const i = (y * w + x) * 4;
-      px[i] = 128 + dx * 127; px[i + 1] = 128 + dy * 127; px[i + 2] = 128; px[i + 3] = 255;
-    }
-    g.putImageData(img, 0, 0);
-    return c.toDataURL();
-  };
-  const lens = (node, id) => {
-    if (!lensOK || !node) return;
-    let last = "";
-    const build = () => {
-      const w = Math.round(node.offsetWidth), h = Math.round(node.offsetHeight);
-      const r = Math.min(parseFloat(getComputedStyle(node).borderTopLeftRadius) || 0, h / 2, w / 2);
-      if (!w || !h || last === `${w}x${h}x${r}`) return;
-      last = `${w}x${h}x${r}`;
-      const bezel = Math.min(16, h / 2), scale = Math.min(26, h * .55);
-      defs.querySelector("#" + id)?.remove();
-      const f = document.createElementNS(NS, "filter");
-      f.id = id;
-      for (const [k, v] of Object.entries({ x: 0, y: 0, width: w, height: h, filterUnits: "userSpaceOnUse", primitiveUnits: "userSpaceOnUse", "color-interpolation-filters": "sRGB" })) f.setAttribute(k, v);
-      f.innerHTML = `<feImage href="${lensMap(w, h, r, bezel)}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="map"/>
-        <feGaussianBlur in="SourceGraphic" stdDeviation="4" edgeMode="duplicate" result="soft"/>
-        <feDisplacementMap in="soft" in2="map" scale="${scale}" xChannelSelector="R" yChannelSelector="G"/>`;
-      defs.append(f);
-      const v = `url(#${id}) saturate(1.5) brightness(1.04)`;
-      node.style.backdropFilter = v; node.style.webkitBackdropFilter = v;
-      node.classList.add("lens");
+      g.putImageData(img, 0, 0);
+      return c.toDataURL();
     };
-    build();
-    new ResizeObserver(build).observe(node);
-  };
-  lens($(".bar"), "lg-bar");
-  lens(chips, "lg-chips");
+    const lens = (node, id) => {
+      let last = "";
+      const build = () => {
+        const w = Math.round(node.offsetWidth), h = Math.round(node.offsetHeight);
+        const r = Math.min(parseFloat(getComputedStyle(node).borderTopLeftRadius) || 0, h / 2, w / 2);
+        if (!w || !h || last === `${w}x${h}x${r}`) return;
+        last = `${w}x${h}x${r}`;
+        const bezel = Math.min(16, h / 2), scale = Math.min(26, h * .55);
+        const f = document.createElementNS(NS, "filter");
+        f.id = id;
+        for (const [k, v] of Object.entries({ x: 0, y: 0, width: w, height: h, filterUnits: "userSpaceOnUse", primitiveUnits: "userSpaceOnUse", "color-interpolation-filters": "sRGB" })) f.setAttribute(k, v);
+        f.innerHTML = `<feImage href="${lensMap(w, h, r, bezel)}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="map"/>
+          <feGaussianBlur in="SourceGraphic" stdDeviation="4" edgeMode="duplicate" result="soft"/>
+          <feDisplacementMap in="soft" in2="map" scale="${scale}" xChannelSelector="R" yChannelSelector="G"/>`;
+        defs.querySelector("#" + id)?.remove();
+        defs.append(f);
+        const v = `url(#${id}) saturate(1.5) brightness(1.04)`;
+        node.style.backdropFilter = v; node.style.webkitBackdropFilter = v;
+        node.classList.add("lens");
+      };
+      build();
+      new ResizeObserver(afterFrame(build)).observe(node);   // rebuilding mid-resize is wasted work, so once a frame max
+    };
+    lens($(".bar"), "lg-bar");
+    lens(chips, "lg-chips");
+  }
 
   // ---------- start ----------
   drawFetch();
-  setInterval(drawFetch, 60 * 60 * 1000);
+  // keep the clock on the minute: wait for the next one to start, then tick every 60s.
+  // background tabs get their timers slowed down, so catch up when the tab comes back too
+  setTimeout(() => { tickLive(); setInterval(tickLive, 60000); }, 60000 - (Date.now() % 60000) + 50);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) tickLive(); });
   out.append(line([["Welcome! Type ", "dim"], ["help", "k"], [" and press Enter, or tap a command below.", "dim"]]));
-  const start = location.hash.slice(1);
-  if (FILES.includes(start) || start === "github") exec(start);
-  addEventListener("hashchange", () => {
-    const h = location.hash.slice(1);
-    if (FILES.includes(h)) exec(h);
-  });
-  if (matchMedia("(pointer: fine)").matches) input.focus({ preventScroll: true });
+  const route = () => { const h = decodeURIComponent(location.hash.slice(1)).toLowerCase(); if (ROUTES.includes(h)) exec(h); };
+  route();
+  addEventListener("hashchange", route);
+  if (prefers("(pointer: fine)")) input.focus({ preventScroll: true });
 }

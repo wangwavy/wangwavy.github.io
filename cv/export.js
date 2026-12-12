@@ -1,5 +1,5 @@
-// Turns data.js (the site's content) into cv/cv.json for the Typst CV template.
-// Run from the repo root: node cv/export.js [output path]
+// turns data.js into cv/cv.json so the typst template can build my CV from it.
+// run it from the repo root: node cv/export.js [where to write it]
 const fs = require("fs");
 const vm = require("vm");
 const path = require("path");
