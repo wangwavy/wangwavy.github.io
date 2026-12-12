@@ -206,13 +206,21 @@
     history: { desc: "past commands", run: () => hist.length
       ? hist.map((h, i) => line([[String(i + 1).padStart(3, " ") + "  ", "cc"], h]))
       : [line([["No history yet.", "dim"]])] },
-    clear: { desc: "clear the screen", run: () => { out.replaceChildren(); return null; }},
+    clear: { desc: "clear the screen", run: () => { clearScreen(); return null; }},
     whoami: { hidden: true, run: () => [line("Jia Wang. Student, game developer, automation tinkerer.")] },
     pwd: { hidden: true, run: () => [line("/home/jia")] },
     date: { hidden: true, run: () => [line(new Date().toString())] },
     echo: { hidden: true, run: (args) => [line(args.join(" "))] },
     sudo: { hidden: true, run: () => [line([[`${S.user} is not in the sudoers file. This incident will be reported.`, "del"]])] },
     exit: { hidden: true, run: () => [line([["There's no exit, only ", "dim"], ["contact", "k"], [".", "dim"]])] },
+  };
+  // clear wipes the output and takes you back to plain wangwavy.github.io, scrolled to the top
+  const clearScreen = () => {
+    skip?.();
+    out.replaceChildren();
+    stopFollowing();
+    if (location.hash) { try { history.replaceState(null, "", location.pathname + location.search); } catch {} }
+    scrollTo({ top: 0, behavior: calm() ? "auto" : "smooth" });
   };
   // anything here can be opened straight from a link, like wangwavy.github.io/#projects
   const ROUTES = [...Object.keys(FILES), "github"];
@@ -403,7 +411,7 @@
       if (hits.length === 1) { parts[parts.length - 1] = hits[0]; input.value = parts.join(" ") + (parts.length === 1 ? " " : ""); }
       else if (hits.length > 1) { const l = line([[hits.join("   "), "dim"]]); out.append(l); followBlock(l); }
     }
-    else if (e.key === "l" && e.ctrlKey) { e.preventDefault(); out.replaceChildren(); mark(""); }
+    else if (e.key === "l" && e.ctrlKey) { e.preventDefault(); clearScreen(); mark(""); }
   });
   // click anywhere in the terminal to start typing (but not on links, buttons or while selecting text)
   term.addEventListener("click", (e) => {
