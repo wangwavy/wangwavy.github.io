@@ -19,8 +19,9 @@ window.SITE = {
     ["IDE", "VS Code, Zed"],
     ["Uptime", "@uptime"],     // works itself out from my birthday
   ],
-  // the header on the site, laid out like my github readme.
-  // "@uptime" and "@time" fill themselves in and keep ticking. languages, hobbies and contact get added under it
+  // the header on the site, a copy of my github readme minus the stats.
+  // null is a blank line, a plain string starts a section. "@uptime" and "@time" fill themselves in
+  // and keep ticking. my email and contact links get added under "Contact" automatically
   header: [
     ["OS", "Windows 11, iOS"],
     ["Uptime", "@uptime"],
@@ -28,10 +29,19 @@ window.SITE = {
     ["Location", "Singapore (@time)"],
     ["Kernel", "Applied AI & Analytics"],
     ["IDE", "VSCode, Zed"],
+    null,
+    ["Languages.Programming", "Python, TypeScript, SQL, Luau"],
+    ["Languages.Real", "English, Chinese"],
+    null,
+    ["Hobbies.Software", "Game Development"],
+    ["Hobbies.Physical", "Gym, Muay Thai"],
+    ["Hobbies.Creative", "Music Production"],
+    null,
+    "Contact",
   ],
   timeZone: "Asia/Singapore",
 
-  // the info list above is what the CV uses. these are the lines it skips
+  // the CV uses the info list, not the header. these are the lines it leaves out
   cvInfoSkip: ["OS", "Uptime"],
 
   about: [
@@ -105,7 +115,7 @@ window.SITE = {
     ["GitHub", "github.com/wangwavy", "https://github.com/wangwavy"],
     ["LinkedIn", "linkedin.com/in/wangwavy", "https://www.linkedin.com/in/wangwavy"],
     ["Instagram", "instagram.com/wangwavy", "https://www.instagram.com/wangwavy", "@wangwavy"],
-    ["Discord", "discord.com/wangwavy", "https://discord.com/users/699128444344205312", "wangwavy"],
+    ["Discord", "@wangwavy", "https://discord.com/users/699128444344205312", "wangwavy"],
   ],
   // on the site only, never on the CV
   email: "jiabiscuit@gmail.com",
@@ -114,8 +124,6 @@ window.SITE = {
   // so it never goes out of date. no phone number or email on it, on purpose.
   cvFile: "cv.pdf",
 
-  // my ascii portrait ends level with this row of the panel
-  artAlign: "Discord",
 
   // "github" reads the live numbers from my github card's card_stats.json.
   // githubSaved is a backup copy for when that can't load.

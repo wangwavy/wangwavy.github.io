@@ -112,6 +112,12 @@ a:hover { color: var(--add); }
 .panel { font-size: 14px; }
 .rule.head { font-weight: 700; }
 .panel .rule { margin-top: 0; }
+/* on wider screens every header line stays on one row, like the readme (main.js shrinks the portrait to make room) */
+@media (min-width: 761px) {
+  .panel .kv { flex-wrap: nowrap; }
+  .panel .kv > .k, .panel .kv > .val { white-space: nowrap; }
+  .panel .kv > .lead { flex: 1 1 1ch; min-width: 1ch; }
+}
 .w { flex: none; width: 11ch; }
 
 /* ". Key: ........ value" */
@@ -184,6 +190,12 @@ a:hover { color: var(--add); }
   will-change: transform;
 }
 .thumb.on { opacity: 1; }
+/* the bit of glass that bulges out of the bar when you pull the pill past its edge. main.js shapes it */
+.bulge {
+  position: fixed; left: 0; top: 0; z-index: 10; display: none; pointer-events: none;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(8px) saturate(1.5) brightness(1.04); backdrop-filter: blur(8px) saturate(1.5) brightness(1.04);
+}
 .thumb.lift {
   background: radial-gradient(120% 90% at 50% 0%, var(--sheen), transparent 60%), var(--lift);
   box-shadow: inset 0 1px 2px var(--rim-hi), inset 0 -1px 2px var(--rim-lo), inset 0 0 14px var(--glow), 0 8px 22px rgb(0 0 0 / .22);
@@ -210,7 +222,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--add); outline-o
 }
 /* accessibility settings. apple says to test these, so I did */
 @media (prefers-reduced-transparency: reduce) {
-  .glass, .win, .glass.lens { background: var(--surface) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+  .glass, .win, .glass.lens, .bulge { background: var(--surface) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
   .glass::after, .win::after { display: none; }
   .thumb, .thumb.lift { background: var(--fill-on); box-shadow: none; }
   body { background: var(--bg); }

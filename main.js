@@ -103,29 +103,37 @@
     who.append(span(S.user), span("@", "cc"), span(S.host));
     head.prepend(who);
     live = [];
-    const rows = (S.header || S.info).map(([k, v, c]) => {
-      const ticking = v.includes("@");
+    const rows = S.header.flatMap((h) => {
+      if (h === null) return [blank()];
+      if (typeof h === "string") return [rule(h), ...(h === "Contact" ? contactRows("Email.Personal") : [])];
+      const [k, v, c] = h, ticking = v.includes("@");
       const r = kv(k, ticking ? fillIn(v) : v, c || "v");
       if (ticking) live.push([r.querySelector(".val"), v]);
-      return r;
+      return [r];
     });
-    panel.replaceChildren(head, ...rows, blank(),
-      kv("Languages.Programming", S.skills.map((s) => s[0]).join(", ")),
-      kv("Languages.Real", S.languages.map((l) => l[0]).join(", ")),
-      blank(), ...S.hobbies.map(([k, v]) => kv("Hobbies." + k, v)),
-      blank(), rule("Contact"), ...contactRows("Email.Personal"));
+    panel.replaceChildren(head, ...rows);
     fitArt();
   };
   const tickLive = () => { for (const [cell, v] of live) if (cell.isConnected) cell.textContent = fillIn(v); };
-  // sizes my ascii portrait so its bottom lines up with one row of the panel (S.artAlign).
-  // only when they sit side by side; on a phone they stack, so there's nothing to line up.
+  // sizes my ascii portrait so it runs the full height of the info next to it, like on my readme.
+  // a bigger portrait squeezes the info column, which can wrap lines and make it taller,
+  // so it measures again a few times until the two settle. on a phone they stack, so it skips all this
   const fitArt = () => {
-    const r = panel.querySelector(`[data-k="${S.artAlign}"]`);
     art.style.fontSize = "";
-    if (!r || getComputedStyle(fetchBox).gridTemplateColumns.split(" ").length < 2) return;
-    const lines = art.textContent.split("\n").length;
-    const target = r.getBoundingClientRect().bottom - art.getBoundingClientRect().top;
-    if (target > 0) art.style.fontSize = Math.max(6, Math.min(16, target / (lines * 1.2))) + "px";
+    if (getComputedStyle(fetchBox).gridTemplateColumns.split(" ").length < 2) return;
+    const rows = art.textContent.split("\n"), end = panel.lastElementChild;
+    const widest = Math.max(...rows.map((r) => r.length));
+    const cap = fetchBox.clientWidth * .45 / (widest * .6);   // never let it take more than ~45% of the width
+    let limit = cap;
+    for (let i = 0, prev = 0; i < 5 && end; i++) {
+      const target = end.getBoundingClientRect().bottom - art.getBoundingClientRect().top;
+      // if a line in the info no longer fits on one row, give it the room back from the portrait
+      const spill = panel.scrollWidth - panel.clientWidth;
+      if (spill > 1 && prev) limit = Math.min(limit, prev - spill / (widest * .6));
+      const size = Math.max(6, Math.min(limit, target / (rows.length * 1.2)));
+      if (Math.abs(size - prev) < .05) break;
+      art.style.fontSize = size.toFixed(2) + "px"; prev = size;
+    }
   };
   addEventListener("resize", afterFrame(fitArt));
   document.fonts?.ready.then(fitArt);
@@ -454,18 +462,45 @@
   let mode = "rest";                         // rest | press | drag | coast | land
   let current = null, goal = null, finger = null, onLand = null, raf = 0, last = 0;
   const isClear = (b) => b?.dataset.cmd === "clear";
-  // pull the glass past an edge and the whole bar stretches after it, like apple's tab bar.
-  // B is how far each side has stretched (px). it eases toward a max, so it never just keeps going
+  // pull the glass past an edge and the bar bulges out right there, like two drops of liquid glass
+  // pulling on each other. only that bit of the edge moves; the rest of the bar stays put.
+  // B is how far the bulge sticks out (px): x for the round ends, y for the top/bottom edge.
   const B = { x: 0, vx: 0, y: 0, vy: 0 };
   const over = (v, lo, hi) => v < lo ? v - lo : v > hi ? v - hi : 0;
-  const give = (o, max) => Math.sign(o) * max * (1 - Math.exp(-Math.abs(o) / (max * 3)));
+  const give = (o, max) => Math.sign(o) * max * (1 - Math.exp(-Math.abs(o) / (max * 3)));   // eases toward max, never past it
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  // the bulge is its own bit of glass hugging the bar, cut to shape with a clip-path.
+  // it sits just under the bar so the highlight pill can slide into it
+  const bulge = el("div", "bulge");
+  bulge.setAttribute("aria-hidden", "true");
+  chips.before(bulge);
+  let bulgeAt = null;                        // the bar's box + corner radius, measured once per bulge
   const paintBar = () => {
-    if (Math.abs(B.x) < .05 && Math.abs(B.y) < .05) { chips.style.transform = ""; return; }
-    // grow toward the pull and keep the far edge where it was, then squeeze the other way a touch
-    const sx = 1 + Math.abs(B.x) / barW - Math.abs(B.y) / barH * .04;
-    const sy = 1 + Math.abs(B.y) / barH - Math.abs(B.x) / barW * .6;
-    chips.style.transform = `translateX(-50%) translate(${(B.x / 2).toFixed(2)}px, ${(B.y / 2).toFixed(2)}px) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
+    const ax = Math.abs(B.x), ay = Math.abs(B.y);
+    if (ax < .3 && ay < .3) { if (bulgeAt) { bulge.style.display = "none"; bulgeAt = null; } return; }
+    if (!bulgeAt) {
+      const r = barRect || chips.getBoundingClientRect();
+      bulgeAt = { r, R: Math.min(parseFloat(getComputedStyle(chips).borderTopLeftRadius) || r.height / 2, r.height / 2) };
+      bulge.style.display = "block";
+    }
+    const { r, R } = bulgeAt, H = r.height, f = (n) => n.toFixed(2);
+    let x, y, w, h, path;
+    if (ax >= ay) {
+      // off a round end: the end cap reaches out by e, and only the sliver outside the bar is drawn
+      const e = ax, right = B.x > 0;
+      w = R + e; h = H; y = r.top; x = right ? r.right - R : r.left - e;
+      const X = (n) => f(right ? n : w - n), s1 = right ? 1 : 0, s0 = right ? 0 : 1;
+      path = `M${X(0)},0 H${X(e)} A${R},${R} 0 0 ${s1} ${X(e + R)},${R} V${f(H - R)} A${R},${R} 0 0 ${s1} ${X(e)},${H} H${X(0)} `
+        + `A${R},${R} 0 0 ${s0} ${X(R)},${f(H - R)} V${R} A${R},${R} 0 0 ${s0} ${X(0)},0 Z`;
+    } else {
+      // off the top or bottom: a soft hump under the pill that blends into the flat edge on both sides
+      const e = ay, up = B.y < 0;
+      w = clamp(P.w * 1.6, 40, r.width - 2 * R); h = e + .5;
+      x = clamp(r.left + P.x - w / 2, r.left + R, r.right - R - w); y = up ? r.top - e : r.bottom - .5;
+      const base = up ? f(h) : "0", peak = up ? "0" : f(h);
+      path = `M0,${base} C${f(w * .32)},${base} ${f(w * .3)},${peak} ${f(w / 2)},${peak} C${f(w * .7)},${peak} ${f(w * .68)},${base} ${f(w)},${base} Z`;
+    }
+    bulge.style.cssText = `display:block;transform:translate(${f(x)}px,${f(y)}px);width:${f(w)}px;height:${f(h)}px;clip-path:path("${path}")`;
   };
   const limits = (s) => { const hw = P.w * s / 2 + 4, hh = P.h * s / 2 + 3; return { lx: hw, hx: barW - hw, ly: hh, hy: barH - hh }; };
   const spring = (pos, vel, to, k, c, dt) => { vel += (-k * (pos - to) - c * vel) * dt; return [pos + vel * dt, vel]; };
@@ -495,7 +530,7 @@
     if (mode === "drag" && finger) {
       // stays right under the finger, with just enough lag to feel like it has some weight
       const L = limits(LIFT), o = box(nearest(P.x, P.y));
-      bx = give(over(finger.x, L.lx, L.hx), 14); by = give(over(finger.y, L.ly, L.hy), 9);
+      bx = give(over(finger.x, L.lx, L.hx), 16); by = give(over(finger.y, L.ly, L.hy), 12);
       // the glass can go as far as the bar has stretched, so it always stays inside it
       [P.x, P.vx] = spring(P.x, P.vx, clamp(finger.x, L.lx + Math.min(0, B.x), L.hx + Math.max(0, B.x)), 900, 45, dt);
       [P.y, P.vy] = spring(P.y, P.vy, clamp(finger.y, L.ly + Math.min(0, B.y), L.hy + Math.max(0, B.y)), 900, 45, dt);
@@ -527,8 +562,12 @@
     }
     [P.s, P.vs] = spring(P.s, P.vs, sTo, 500, 30, dt);
     if (calm()) bx = by = 0;
-    [B.x, B.vx] = spring(B.x, B.vx, bx, 520, 26, dt);   // a bit of wobble when it snaps back
+    // springs back with a little wobble, but never swings through to bulge out the opposite side
+    const sx = Math.sign(B.x), sy = Math.sign(B.y);
+    [B.x, B.vx] = spring(B.x, B.vx, bx, 520, 26, dt);
     [B.y, B.vy] = spring(B.y, B.vy, by, 520, 26, dt);
+    if (sx && Math.sign(B.x) === -sx) B.x = B.vx = 0;
+    if (sy && Math.sign(B.y) === -sy) B.y = B.vy = 0;
     paint(); paintBar();
     // stop the loop once it's settled (also while a finger is just resting on a button)
     const o = goal && box(goal);
