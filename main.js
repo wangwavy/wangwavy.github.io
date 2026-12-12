@@ -264,16 +264,23 @@
     if (ms) asideT = setTimeout(() => { aside = ""; paintWhere(); }, ms);
   };
   const AWAY = ["come back, i'm still here", "psst, over here", "don't leave me in the background", "i'll wait",
-    "hello? anyone?", "you left your terminal open", "i miss you already"];
+    "hello? anyone?", "you left your terminal open", "i miss you already", "the cursor's still blinking for you",
+    "i'll just be here then", "did you find a better portfolio?", "it's lonely in here", "one more tab won't hurt, come back"];
   const MUTTER = ["probably fixing a bug rn", "brb, gym", "still compiling...", "it's 3am and i'm still coding",
     "try the konami code", "there are hidden commands btw", "sudo make me a sandwich", "have you tried turning it off and on again",
     "works on my machine", "hire me?"];
   // counts as away when the tab is hidden or you've clicked into another window. the moment you're
   // back, the title goes straight back to normal
+  // while you're gone it keeps switching to a new line every few seconds, never the same one twice in a row
+  // (browsers slow timers down in background tabs, so it may take a bit longer there)
+  const nag = () => {
+    say(pick(AWAY.filter((m) => m !== aside)));
+    awayT = setTimeout(nag, rand(6000, 12000));
+  };
   const away = (e) => {
     clearTimeout(awayT);
     // clicking into my cv's pdf viewer blurs the page too, but you haven't gone anywhere
-    if (document.hidden || (e.type === "blur" && document.activeElement?.tagName !== "IFRAME")) awayT = setTimeout(() => say(pick(AWAY)), rand(2000, 9000));
+    if (document.hidden || (e.type === "blur" && document.activeElement?.tagName !== "IFRAME")) awayT = setTimeout(nag, rand(2000, 9000));
     else if (aside) say("");
   };
   document.addEventListener("visibilitychange", away);
