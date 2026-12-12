@@ -20,13 +20,12 @@ window.SITE = {
     ["Uptime", "@uptime"],     // works itself out from my birthday
   ],
   // the header on the site, laid out like my github readme.
-  // "@uptime" and "@time" fill themselves in. languages and contact get added under it automatically
+  // "@uptime" and "@time" fill themselves in and keep ticking. languages, hobbies and contact get added under it
   header: [
     ["OS", "Windows 11, iOS"],
     ["Uptime", "@uptime"],
     ["Host", "Republic Polytechnic"],
-    ["Location", "Singapore"],
-    ["Time", "@time"],
+    ["Location", "Singapore (@time)"],
     ["Kernel", "Applied AI & Analytics"],
     ["IDE", "VSCode, Zed"],
   ],
@@ -101,13 +100,15 @@ window.SITE = {
     ["Physical", "Gym, Muay Thai"],
   ],
 
-  // [label, what shows, link]. no link means plain text
+  // [label, what shows, link, what the CV shows if it should be different]. no link means plain text
   contact: [
     ["GitHub", "github.com/wangwavy", "https://github.com/wangwavy"],
     ["LinkedIn", "linkedin.com/in/wangwavy", "https://www.linkedin.com/in/wangwavy"],
-    ["Instagram", "@wangwavy", "https://www.instagram.com/wangwavy"],
-    ["Discord", "wangwavy", "https://discord.com/users/699128444344205312"],
+    ["Instagram", "instagram.com/wangwavy", "https://www.instagram.com/wangwavy", "@wangwavy"],
+    ["Discord", "discord.com/wangwavy", "https://discord.com/users/699128444344205312", "wangwavy"],
   ],
+  // on the site only, never on the CV
+  email: "jiabiscuit@gmail.com",
 
   // github rebuilds my CV from this file whenever I push (cv/ and .github/workflows/cv.yml),
   // so it never goes out of date. no phone number or email on it, on purpose.

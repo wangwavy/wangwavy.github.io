@@ -22,8 +22,8 @@
   const span = (text, cls) => el("span", cls, text);
   const link = (text, href, cls = "v") => {
     const a = el("a", cls, text);
-    if (/^https:\/\//.test(href) || /^[\w.-]+\.pdf$/.test(href)) a.href = href;
-    a.target = "_blank"; a.rel = "noopener";
+    if (/^(https:\/\/|mailto:)/.test(href) || /^[\w.-]+\.pdf$/.test(href)) a.href = href;
+    if (!href.startsWith("mailto:")) { a.target = "_blank"; a.rel = "noopener"; }
     return a;
   };
   // a link that runs one of my commands instead of leaving the page
@@ -61,7 +61,11 @@
     return f;
   };
   const section = (title, nodes) => [rule(title), ...nodes];
-  const contactRows = () => S.contact.map(([k, label, href]) => {
+  // email first (like my readme), then the rest. the CV never gets the email
+  const contactRows = (emailKey = "Email") => [
+    ...(S.email ? [[emailKey, S.email, "mailto:" + S.email]] : []),
+    ...S.contact,
+  ].map(([k, label, href]) => {
     const r = kv(k, href ? link(label, href) : label);
     r.dataset.k = k;
     return r;
@@ -83,14 +87,14 @@
     const pl = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
     return `${pl(y, "year")}, ${pl(m, "month")}, ${pl(d, "day")}`;
   };
-  const clockFmt = new Intl.DateTimeFormat("en-US", { timeZone: TZ, weekday: "short", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
-  const clock = () => clockFmt.format(new Date()).replace(",", "");
-  const LIVE = { "@uptime": uptime, "@time": clock };
+  const clockFmt = new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit", second: "2-digit" });
+  const clock = () => clockFmt.format(new Date());
+  // anything in the header with @uptime or @time in it gets filled in and kept ticking
+  const fillIn = (v) => v.replace(/@uptime/g, uptime).replace(/@time/g, clock);
 
   // ---------- the header, laid out like my github readme ----------
   const art = $("#art"), panel = $("#panel"), fetchBox = $(".fetch");
-  let live = [];                             // [cell, fn] pairs that get refreshed every minute
-  const handleOf = (label) => label.replace(/^@/, "").split("/").pop();   // "github.com/wangwavy" -> "wangwavy"
+  let live = [];                             // [cell, template] pairs that get refreshed every second
   const drawFetch = () => {
     art.textContent = S.art.replace(/^\n+|\n+$/g, "");
     const head = rule();
@@ -100,23 +104,19 @@
     head.prepend(who);
     live = [];
     const rows = (S.header || S.info).map(([k, v, c]) => {
-      const fill = LIVE[v];
-      const r = kv(k, fill ? fill() : v, c || "v");
-      if (fill) live.push([r.querySelector(".val"), fill]);
-      return r;
-    });
-    const contact = S.contact.map(([k, label, href]) => {
-      const r = kv(k, href ? link(handleOf(label), href) : handleOf(label));
-      r.dataset.k = k;
+      const ticking = v.includes("@");
+      const r = kv(k, ticking ? fillIn(v) : v, c || "v");
+      if (ticking) live.push([r.querySelector(".val"), v]);
       return r;
     });
     panel.replaceChildren(head, ...rows, blank(),
       kv("Languages.Programming", S.skills.map((s) => s[0]).join(", ")),
       kv("Languages.Real", S.languages.map((l) => l[0]).join(", ")),
-      blank(), rule("Contact"), ...contact);
+      blank(), ...S.hobbies.map(([k, v]) => kv("Hobbies." + k, v)),
+      blank(), rule("Contact"), ...contactRows("Email.Personal"));
     fitArt();
   };
-  const tickLive = () => { for (const [cell, fn] of live) if (cell.isConnected) cell.textContent = fn(); };
+  const tickLive = () => { for (const [cell, v] of live) if (cell.isConnected) cell.textContent = fillIn(v); };
   // sizes my ascii portrait so its bottom lines up with one row of the panel (S.artAlign).
   // only when they sit side by side; on a phone they stack, so there's nothing to line up.
   const fitArt = () => {
@@ -451,15 +451,28 @@
     for (const o of boxes) { const d = Math.hypot((o.x - x) / o.w, (o.y - y) / o.h); if (d < bd) { bd = d; best = o.b; } }
     return best;
   };
-  const local = (e) => { const r = chips.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  // measured once per press, because the bar itself stretches mid-drag and would move under the finger
+  let barRect = null;
+  const local = (e) => { const r = barRect || chips.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
 
   const P = { x: 0, y: 0, vx: 0, vy: 0, s: 1, vs: 0, w: 0, h: 0, shown: false };
   const LIFT = 1.1;                          // how much it swells when picked up
   let mode = "rest";                         // rest | press | drag | coast | land
   let current = null, goal = null, finger = null, onLand = null, raf = 0, last = 0;
   const isClear = (b) => b?.dataset.cmd === "clear";
-  // keeps it inside the bar. past an edge it gives a tiny bit, like a rubber band, then stops
-  const band = (v, lo, hi) => v < lo ? lo - Math.min(3, (lo - v) * .15) : v > hi ? hi + Math.min(3, (v - hi) * .15) : v;
+  // pull the glass past an edge and the whole bar stretches after it, like apple's tab bar.
+  // B is how far each side has stretched (px). it eases toward a max, so it never just keeps going
+  const B = { x: 0, vx: 0, y: 0, vy: 0 };
+  const over = (v, lo, hi) => v < lo ? v - lo : v > hi ? v - hi : 0;
+  const give = (o, max) => Math.sign(o) * max * (1 - Math.exp(-Math.abs(o) / (max * 3)));
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const paintBar = () => {
+    if (Math.abs(B.x) < .05 && Math.abs(B.y) < .05) { chips.style.transform = ""; return; }
+    // grow toward the pull and keep the far edge where it was, then squeeze the other way a touch
+    const sx = 1 + Math.abs(B.x) / barW - Math.abs(B.y) / barH * .04;
+    const sy = 1 + Math.abs(B.y) / barH - Math.abs(B.x) / barW * .6;
+    chips.style.transform = `translateX(-50%) translate(${(B.x / 2).toFixed(2)}px, ${(B.y / 2).toFixed(2)}px) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
+  };
   const limits = (s) => { const hw = P.w * s / 2 + 4, hh = P.h * s / 2 + 3; return { lx: hw, hx: barW - hw, ly: hh, hy: barH - hh }; };
   const spring = (pos, vel, to, k, c, dt) => { vel += (-k * (pos - to) - c * vel) * dt; return [pos + vel * dt, vel]; };
   const kick = () => { if (!raf) { last = performance.now(); raf = requestAnimationFrame(step); } };
@@ -484,12 +497,14 @@
 
   function step(now) {
     const dt = Math.min(.032, (now - last) / 1000); last = now;
-    let sTo = 1;
+    let sTo = 1, bx = 0, by = 0;           // bx/by: how far the bar should stretch this frame
     if (mode === "drag" && finger) {
       // stays right under the finger, with just enough lag to feel like it has some weight
       const L = limits(LIFT), o = box(nearest(P.x, P.y));
-      [P.x, P.vx] = spring(P.x, P.vx, band(finger.x, L.lx, L.hx), 900, 45, dt);
-      [P.y, P.vy] = spring(P.y, P.vy, band(finger.y, L.ly, L.hy), 900, 45, dt);
+      bx = give(over(finger.x, L.lx, L.hx), 14); by = give(over(finger.y, L.ly, L.hy), 9);
+      // the glass can go as far as the bar has stretched, so it always stays inside it
+      [P.x, P.vx] = spring(P.x, P.vx, clamp(finger.x, L.lx + Math.min(0, B.x), L.hx + Math.max(0, B.x)), 900, 45, dt);
+      [P.y, P.vy] = spring(P.y, P.vy, clamp(finger.y, L.ly + Math.min(0, B.y), L.hy + Math.max(0, B.y)), 900, 45, dt);
       P.w += (o.w - P.w) * .3; P.h += (o.h - P.h) * .3;
       sTo = LIFT;
     } else if (mode === "coast") {
@@ -497,7 +512,9 @@
       P.vx *= Math.pow(.04, dt); P.vy *= Math.pow(.04, dt);   // keeps 4% of its speed after a second
       P.x += P.vx * dt; P.y += P.vy * dt;
       const L = limits(LIFT);
-      if (P.x < L.lx) { P.x = L.lx; P.vx = Math.abs(P.vx) * .55; } else if (P.x > L.hx) { P.x = L.hx; P.vx = -Math.abs(P.vx) * .55; }
+      // hitting an end gives the bar a little knock too
+      if (P.x < L.lx) { B.vx -= Math.min(400, Math.abs(P.vx) * .25); P.x = L.lx; P.vx = Math.abs(P.vx) * .55; }
+      else if (P.x > L.hx) { B.vx += Math.min(400, Math.abs(P.vx) * .25); P.x = L.hx; P.vx = -Math.abs(P.vx) * .55; }
       if (P.y < L.ly) { P.y = L.ly; P.vy = Math.abs(P.vy) * .55; } else if (P.y > L.hy) { P.y = L.hy; P.vy = -Math.abs(P.vy) * .55; }
       sTo = LIFT;
       if (Math.hypot(P.vx, P.vy) < 260) { goal = nearest(P.x, P.y); mode = "land"; }
@@ -515,16 +532,20 @@
       }
     }
     [P.s, P.vs] = spring(P.s, P.vs, sTo, 500, 30, dt);
-    paint();
+    if (calm()) bx = by = 0;
+    [B.x, B.vx] = spring(B.x, B.vx, bx, 520, 26, dt);   // a bit of wobble when it snaps back
+    [B.y, B.vy] = spring(B.y, B.vy, by, 520, 26, dt);
+    paint(); paintBar();
     // stop the loop once it's settled (also while a finger is just resting on a button)
     const o = goal && box(goal);
     const settled = (mode === "rest" || mode === "press")
       && (!o || (Math.abs(o.x - P.x) < .3 && Math.abs(o.y - P.y) < .3 && Math.abs(P.vx) < 5 && Math.abs(P.vy) < 5))
-      && Math.abs(P.s - sTo) < .002 && Math.abs(P.vs) < .01;
+      && Math.abs(P.s - sTo) < .002 && Math.abs(P.vs) < .01
+      && Math.abs(B.x) + Math.abs(B.y) < .05 && Math.abs(B.vx) + Math.abs(B.vy) < 1;
     if (!settled) { raf = requestAnimationFrame(step); return; }
     raf = 0;
     if (o) { P.x = o.x; P.y = o.y; P.vx = P.vy = 0; }
-    P.s = sTo; P.vs = 0; paint();
+    P.s = sTo; P.vs = 0; B.x = B.y = B.vx = B.vy = 0; paint(); paintBar();
   }
 
   // puts the glass on a button: glides there if it's already showing, otherwise just appears
@@ -550,6 +571,7 @@
   chips.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || press) return;     // one finger at a time
     if (!boxes.length || !barW) measure();
+    barRect = chips.getBoundingClientRect();
     const p = local(e), b = nearest(p.x, p.y);
     if (!b) return;
     chips.setPointerCapture?.(e.pointerId);
@@ -576,7 +598,7 @@
   const release = (go) => (e) => {
     if (!press || e.pointerId !== press.id) return;
     const was = press, p = e.clientX === undefined ? was.hist[was.hist.length - 1] : local(e);
-    press = null; finger = null; thumb.classList.remove("lift");
+    press = null; finger = null; barRect = null; thumb.classList.remove("lift");
     if (!go) { mode = "rest"; goal = current; P.shown = !!current; kick(); return; }
     if (calm() || !was.moved) { mode = "rest"; run(nearest(p.x, p.y)); return; }
     // how fast it was thrown, from the last tenth of a second only
@@ -706,9 +728,10 @@
 
   // ---------- start ----------
   drawFetch();
-  // keep the clock on the minute: wait for the next one to start, then tick every 60s.
+  // tick right on the second (a plain setInterval slowly drifts off it, so I re-aim every time).
   // background tabs get their timers slowed down, so catch up when the tab comes back too
-  setTimeout(() => { tickLive(); setInterval(tickLive, 60000); }, 60000 - (Date.now() % 60000) + 50);
+  const tick = () => { tickLive(); setTimeout(tick, 1000 - (Date.now() % 1000) + 5); };
+  setTimeout(tick, 1000 - (Date.now() % 1000) + 5);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) tickLive(); });
   out.append(line([["Welcome! Type ", "dim"], ["help", "k"], [" and press Enter, or tap a command below.", "dim"]]));
   const route = () => { const h = decodeURIComponent(location.hash.slice(1)).toLowerCase(); if (ROUTES.includes(h)) exec(h); };
