@@ -266,16 +266,10 @@
   }
 
   // ---------- auto-scroll ----------
-  // keeps new output in view while it types out. it follows the prompt down, but stops once the top
-  // of the output would slide under the title bar, so a long section still starts where you can read it.
+  // keeps you at the very bottom while new output types out, so the newest line is always in view.
   // scroll up yourself and it backs off until the next command.
-  const titleBar = $(".bar");
   let following = false, target = null, chase = 0;
-  const gap = () => {
-    const below = form.getBoundingClientRect().bottom - (chips.getBoundingClientRect().top - 12);
-    const above = target.getBoundingClientRect().top - (titleBar.getBoundingClientRect().bottom + 8);
-    return Math.min(below, above);
-  };
+  const gap = () => document.documentElement.scrollHeight - innerHeight - scrollY;
   const chaseFrame = () => {
     chase = 0;
     if (!following || !target?.isConnected) return;
