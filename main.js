@@ -251,19 +251,22 @@
   let who = S.user, cwd = "~", view = "";
   const where = () => `${who}@${S.host}: ${view || cwd}`;
   const ps = () => [span(`${who}@${S.host}`, who === "root" ? "del" : "add"), ":", span(cwd, "v"), who === "root" ? "#" : "$"];
-  let aside = "";                           // a passing message that takes over the title bar for a bit
+  // aside is a passing line in the window's title bar, gone is the tab title while you're away.
+  // they never cross: mutters stay in the window, the tab only changes when you leave
+  let aside = "", gone = "";
   const paintWhere = () => {
-    const t = aside || where();
-    titleEl.textContent = t; document.title = t;
+    const t = where();
+    titleEl.textContent = aside || t; document.title = gone || t;
     ps1.replaceChildren(...ps());
     document.documentElement.classList.toggle("root", who === "root");   // turns the cursor red too
   };
   const cd = (path) => { cwd = path; view = ""; paintWhere(); };
-  // the title bar has a mind of its own. switch tabs and, after a random little wait, it says something
-  // to get you back. now and then it mutters to itself while you're reading too
+  // the tab has a mind of its own. switch away and, after a random little wait, it says something
+  // to get you back. the window's title bar mutters to itself now and then while you're reading too
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
   const rand = (lo, hi) => lo + Math.random() * (hi - lo);
   let asideT = 0, awayT = 0;
+  const call = (msg) => { gone = msg; paintWhere(); };
   const say = (msg, ms) => {
     clearTimeout(asideT); aside = msg; paintWhere();
     if (ms) asideT = setTimeout(() => { aside = ""; paintWhere(); }, ms);
@@ -275,18 +278,18 @@
     "try the konami code", "there are hidden commands btw", "sudo make me a sandwich", "have you tried turning it off and on again",
     "works on my machine", "hire me?"];
   // counts as away when the tab is hidden or you've clicked into another window. the moment you're
-  // back, the title goes straight back to normal
+  // back, the tab goes straight back to normal
   // while you're gone it keeps switching to a new line every few seconds, never the same one twice in a row
   // (browsers slow timers down in background tabs, so it may take a bit longer there)
   const nag = () => {
-    say(pick(AWAY.filter((m) => m !== aside)));
+    call(pick(AWAY.filter((m) => m !== gone)));
     awayT = setTimeout(nag, rand(6000, 12000));
   };
   const away = (e) => {
     clearTimeout(awayT);
     // clicking into my cv's pdf viewer blurs the page too, but you haven't gone anywhere
     if (document.hidden || (e.type === "blur" && document.activeElement?.tagName !== "IFRAME")) awayT = setTimeout(nag, rand(2000, 9000));
-    else if (aside) say("");
+    else if (gone) call("");
   };
   document.addEventListener("visibilitychange", away);
   addEventListener("blur", away);
@@ -294,7 +297,7 @@
   // once you're root you've found the secrets, so it stops hinting at them
   const HINTS = ["try the konami code", "there are hidden commands btw"];
   const mutter = () => setTimeout(() => {
-    if (!document.hidden && !aside) say(pick(who === "root" ? MUTTER.filter((m) => !HINTS.includes(m)) : MUTTER), 4500);
+    if (!document.hidden && !gone && !aside) say(pick(who === "root" ? MUTTER.filter((m) => !HINTS.includes(m)) : MUTTER), 4500);
     mutter();
   }, rand(35000, 95000));
   mutter();
