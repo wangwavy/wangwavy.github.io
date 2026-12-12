@@ -367,7 +367,12 @@
   const local = (e) => { const r = chips.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
 
   const P = { x: 0, y: 0, vx: 0, vy: 0, s: 1, vs: 0, w: 0, h: 0, shown: false };
-  let mode = "rest";           // rest | drag | coast | land
+  let mode = "rest";           // rest | press | drag | coast | land
+  const LIFT = 1.1;
+  const isClear = (b) => b && b.dataset.cmd === "clear";
+  // keeps the glass inside the bar: past an edge it gives a little, like a rubber band, then stops
+  const band = (v, lo, hi) => v < lo ? lo - Math.min(3, (lo - v) * .15) : v > hi ? hi + Math.min(3, (v - hi) * .15) : v;
+  const limits = (s) => { const hw = P.w * s / 2 + 4, hh = P.h * s / 2 + 3; return { lx: hw, hx: chips.clientWidth - hw, ly: hh, hy: chips.clientHeight - hh }; };
   let current = null, goal = null, finger = null, onLand = null, raf = 0, last = 0;
   const kick = () => { if (!raf) { last = performance.now(); raf = requestAnimationFrame(step); } };
   const spring = (pos, vel, to, k, c, dt) => { const a = -k * (pos - to) - c * vel; vel += a * dt; return [pos + vel * dt, vel]; };
@@ -391,19 +396,20 @@
     const box = { w: chips.clientWidth, h: chips.clientHeight };
     let sTo = 1;
     if (mode === "drag" && finger) {
-      // follows the finger closely, with just enough lag to feel like it has weight
-      [P.x, P.vx] = spring(P.x, P.vx, finger.x, 900, 45, dt);
-      [P.y, P.vy] = spring(P.y, P.vy, finger.y, 900, 45, dt);
-      sTo = 1.16;
+      // follows the finger closely, with just enough lag to feel like it has weight, but stays in the bar
+      const L = limits(LIFT);
+      [P.x, P.vx] = spring(P.x, P.vx, band(finger.x, L.lx, L.hx), 900, 45, dt);
+      [P.y, P.vy] = spring(P.y, P.vy, band(finger.y, L.ly, L.hy), 900, 45, dt);
+      sTo = LIFT;
       const nb = nearest(P.x, P.y); P.w += (nb.offsetWidth - P.w) * .3; P.h += (nb.offsetHeight - P.h) * .3;
     } else if (mode === "coast") {
       // a flick keeps it sliding; friction slows it and the ends of the bar bounce it back
       const f = Math.pow(.04, dt);                          // keeps 4% of its speed after one second
       P.vx *= f; P.vy *= f; P.x += P.vx * dt; P.y += P.vy * dt;
-      const hx = P.w / 2 + 4, hy = P.h / 2 + 4;
-      if (P.x < hx) { P.x = hx; P.vx = Math.abs(P.vx) * .55; } else if (P.x > box.w - hx) { P.x = box.w - hx; P.vx = -Math.abs(P.vx) * .55; }
-      if (P.y < hy) { P.y = hy; P.vy = Math.abs(P.vy) * .55; } else if (P.y > box.h - hy) { P.y = box.h - hy; P.vy = -Math.abs(P.vy) * .55; }
-      sTo = 1.16;
+      const L = limits(LIFT);
+      if (P.x < L.lx) { P.x = L.lx; P.vx = Math.abs(P.vx) * .55; } else if (P.x > L.hx) { P.x = L.hx; P.vx = -Math.abs(P.vx) * .55; }
+      if (P.y < L.ly) { P.y = L.ly; P.vy = Math.abs(P.vy) * .55; } else if (P.y > L.hy) { P.y = L.hy; P.vy = -Math.abs(P.vy) * .55; }
+      sTo = LIFT;
       if (Math.hypot(P.vx, P.vy) < 260) { goal = nearest(P.x, P.y); mode = "land"; }
     } else if (goal) {
       // land and rest: a slightly bouncy spring onto the button
@@ -411,7 +417,7 @@
       [P.x, P.vx] = spring(P.x, P.vx, c.x, 340, 26, dt);
       [P.y, P.vy] = spring(P.y, P.vy, c.y, 340, 26, dt);
       P.w += (goal.offsetWidth - P.w) * .25; P.h += (goal.offsetHeight - P.h) * .25;
-      sTo = mode === "land" ? 1.08 : 1;
+      sTo = mode === "land" ? 1.06 : mode === "press" ? 1.06 : 1;
       if (mode === "land" && Math.hypot(c.x - P.x, c.y - P.y) < 3 && Math.hypot(P.vx, P.vy) < 60) {
         mode = "rest"; const run = onLand; onLand = null; run && run(goal);
       }
@@ -426,7 +432,7 @@
   const select = (b) => {
     current = b;
     for (const x of btns()) x.setAttribute("aria-current", x === b ? "true" : "false");
-    if (mode === "drag" || mode === "coast" || mode === "land") return;
+    if (mode === "press" || mode === "drag" || mode === "coast" || mode === "land") return;
     goal = b;
     if (!b) { P.shown = false; paint(); return; }
     if (!P.shown || reduceMotion()) { jump(b); P.shown = true; paint(); if (reduceMotion()) return; }
@@ -437,7 +443,8 @@
 
   // press, drag and flick
   let press = null;
-  const run = (b) => { select(b); typeAndRun(b.dataset.cmd); };
+  // clear isn't a section, so the glass never travels to it: it just fades out where it is
+  const run = (b) => { if (!isClear(b)) select(b); typeAndRun(b.dataset.cmd); };
   chips.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
     const p = local(e), b = nearest(p.x, p.y);
@@ -445,14 +452,22 @@
     chips.setPointerCapture?.(e.pointerId);
     press = { x0: p.x, y0: p.y, moved: false, hist: [{ ...p, t: performance.now() }] };
     if (reduceMotion()) return;
-    if (!P.shown) { jump(b); P.s = .9; }                    // nothing selected yet: appear under the finger
-    P.shown = true; onLand = null; finger = p; mode = "drag";
+    press.b = b; onLand = null;
+    if (isClear(b)) return;                                 // pressing clear leaves the glass alone
+    // a press glides the glass gently to that button and swells it a little; dragging takes over once you move
+    if (!P.shown) { jump(b); P.s = .9; P.shown = true; }
+    goal = b; mode = "press";
     thumb.classList.add("lift"); kick();
   });
   chips.addEventListener("pointermove", (e) => {
     if (!press) return;
     const p = local(e);
-    if (!press.moved && Math.hypot(p.x - press.x0, p.y - press.y0) > 6) press.moved = true;
+    if (!press.moved && Math.hypot(p.x - press.x0, p.y - press.y0) > 6) {
+      press.moved = true;
+      if (reduceMotion()) return;
+      if (!P.shown) { jump(nearest(p.x, p.y)); P.s = .9; P.shown = true; }
+      mode = "drag"; thumb.classList.add("lift");
+    }
     press.hist.push({ ...p, t: performance.now() }); if (press.hist.length > 6) press.hist.shift();
     finger = p; kick();
   });

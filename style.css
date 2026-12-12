@@ -8,7 +8,7 @@
   --fill: rgb(255 255 255 / .10); --fill-on: rgb(255 255 255 / .16);
   --ink: #e6edf3; --k: #ffa657; --v: #a5d6ff; --cc: #848f9d; --dim: #9ba5b1;
   --add: #3fb950; --del: #f85149; --tint: #4493f8;
-  --win: rgb(22 27 34 / .55);
+  --win: rgb(22 27 34 / .55); --dot: rgb(240 246 252 / .11);
   --glass: rgb(40 46 56 / .38); --rim-hi: rgb(255 255 255 / .2); --rim-mid: rgb(255 255 255 / .09); --rim-lo: rgb(255 255 255 / .04);
   --glow: rgb(255 255 255 / .045); --sheen: rgb(255 255 255 / .05); --lift: rgb(255 255 255 / .13); --hover: rgb(255 255 255 / .09); --rim-glow: rgb(255 255 255 / .6);
 }
@@ -19,14 +19,14 @@
     --fill: rgb(0 0 0 / .05); --fill-on: rgb(0 0 0 / .09);
     --ink: #1f2328; --k: #953800; --v: #0a3069; --cc: #656e78; --dim: #57606a;
     --add: #1a7f37; --del: #cf222e; --tint: #0969da;
-    --win: rgb(255 255 255 / .55);
+    --win: rgb(255 255 255 / .55); --dot: rgb(31 35 40 / .13);
     --glass: rgb(255 255 255 / .42); --rim-hi: rgb(255 255 255 / .6); --rim-mid: rgb(255 255 255 / .3); --rim-lo: rgb(0 0 0 / .05);
     --glow: rgb(255 255 255 / .28); --sheen: rgb(255 255 255 / .22); --lift: rgb(255 255 255 / .6); --hover: rgb(255 255 255 / .55); --rim-glow: rgb(255 255 255 / 1);
   }
 }
 :root[data-theme=light] {
   color-scheme: light;
-  --win: rgb(255 255 255 / .55);
+  --win: rgb(255 255 255 / .55); --dot: rgb(31 35 40 / .13);
   --glass: rgb(255 255 255 / .42); --rim-hi: rgb(255 255 255 / .6); --rim-mid: rgb(255 255 255 / .3); --rim-lo: rgb(0 0 0 / .05);
   --glow: rgb(255 255 255 / .28); --sheen: rgb(255 255 255 / .22); --lift: rgb(255 255 255 / .6); --hover: rgb(255 255 255 / .55); --rim-glow: rgb(255 255 255 / 1);
   --bg: #f2f2f7; --surface: #ffffff; --line: rgb(31 35 40 / .10);
@@ -39,7 +39,8 @@
 html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0; min-height: 100vh; color: var(--ink);
-  background: var(--bg);
+  /* faint grey dots give the glass something to bend and blur, so it reads as glass */
+  background: radial-gradient(circle, var(--dot) 1.2px, transparent 1.6px) 0 0 / 22px 22px fixed, var(--bg);
   font: 15px/1.65 "JetBrains Mono", "DejaVu Sans Mono", ui-monospace, Menlo, Consolas, monospace;
   padding: clamp(0px, 4vw, 48px) clamp(0px, 4vw, 48px) 0; overflow-x: clip;
 }
@@ -83,7 +84,7 @@ b { font-weight: 700; }
 }
 .win::after { background: radial-gradient(320px circle at var(--mx) var(--my), color-mix(in srgb, var(--hover) calc(var(--hl) * 70%), transparent), transparent 70%); }
 
-/* content window: clear glass too, over a plain background */
+/* content window: clear glass too, over a faint grey dot grid (no colour) */
 .win {
   --r: 28px; position: relative;
   max-width: 1040px; margin: 0 auto; background: var(--win);
