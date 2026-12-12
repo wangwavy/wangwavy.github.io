@@ -147,7 +147,8 @@
   const FILES = { about: "about.txt", experience: "experience.log", education: "education.txt", skills: "skills.json",
     projects: "projects/", certs: "certs.txt", awards: "awards.txt", hobbies: "hobbies.txt", contact: "contact.txt", cv: "cv.pdf" };
   const ALIAS = { exp: "experience", work: "experience", edu: "education", study: "education", proj: "projects", certifications: "certs",
-    "?": "help", man: "help", cls: "clear", gh: "github", resume: "cv", fetch: "neofetch" };
+    "?": "help", man: "help", cls: "clear", gh: "github", resume: "cv", fetch: "neofetch",
+    vi: "vim", nano: "vim", emacs: "vim", ":wq": ":q", ":q!": ":q", ":x": ":q", hello: "hi", hey: "hi" };
   const CMDS = {
     help: { desc: "list commands", run: () => {
       const g = el("div", "cmds");
@@ -203,8 +204,10 @@
       scrollTo({ top: 0, behavior: calm() ? "auto" : "smooth" });
       return [line([["Scrolled up to the header.", "dim"]])];
     }},
-    ls: { desc: "list files", run: () => [line(Object.values(FILES).flatMap((f) => [[f, f.endsWith("/") ? "v" : ""], "  "]))] },
+    ls: { desc: "list files", run: (args = []) => [line([...(args.some((a) => /^-\w*a/.test(a)) ? [[".secrets", "cc"], "  "] : []),   // ls -a shows a hidden one
+      ...Object.values(FILES).flatMap((f) => [[f, f.endsWith("/") ? "v" : ""], "  "])])] },
     cat: { desc: "read a file, e.g. cat about.txt", run: (args) => {
+      if ((args[0] || "").toLowerCase() === ".secrets") return [line([["the only secret is that i don't sleep", "dim"]])];
       const f = (args[0] || "").replace(/\/$/, "").replace(/\.\w+$/, "").toLowerCase();
       if (!f) return [line([["cat: name a file. Try ", "dim"], ["ls", "k"]])];
       if (f in FILES) return CMDS[f].run([]);
@@ -243,12 +246,38 @@
   let who = S.user, cwd = "~", view = "";
   const where = () => `${who}@${S.host}: ${view || cwd}`;
   const ps = () => [span(`${who}@${S.host}`, who === "root" ? "del" : "add"), ":", span(cwd, "v"), who === "root" ? "#" : "$"];
+  let aside = "";                           // a passing message that takes over the title bar for a bit
   const paintWhere = () => {
-    titleEl.textContent = where();
-    document.title = document.hidden ? `${where()} (come back, I'm still here)` : where();   // when you switch tabs
+    const t = aside || where();
+    titleEl.textContent = t; document.title = t;
     ps1.replaceChildren(...ps());
+    document.documentElement.classList.toggle("root", who === "root");   // turns the cursor red too
   };
   const cd = (path) => { cwd = path; view = ""; paintWhere(); };
+  // the title bar has a mind of its own. switch tabs and, after a random little wait, it says something
+  // to get you back. now and then it mutters to itself while you're reading too
+  const pick = (a) => a[Math.floor(Math.random() * a.length)];
+  const rand = (lo, hi) => lo + Math.random() * (hi - lo);
+  let asideT = 0, awayT = 0;
+  const say = (msg, ms) => {
+    clearTimeout(asideT); aside = msg; paintWhere();
+    if (ms) asideT = setTimeout(() => { aside = ""; paintWhere(); }, ms);
+  };
+  const AWAY = ["come back, i'm still here", "psst, over here", "don't leave me in the background", "i'll wait",
+    "hello? anyone?", "you left your terminal open", "i miss you already"];
+  const BACK = ["oh hey, you're back", "welcome back", "knew you'd come back", "missed you"];
+  const MUTTER = ["probably fixing a bug rn", "brb, gym", "still compiling...", "it's 3am and i'm still coding",
+    "try the konami code", "there are hidden commands btw", "sudo make me a sandwich", "have you tried turning it off and on again",
+    "works on my machine", "hire me?"];
+  document.addEventListener("visibilitychange", () => {
+    clearTimeout(awayT);
+    if (document.hidden) awayT = setTimeout(() => say(pick(AWAY)), rand(2000, 9000));
+    else if (aside) say(pick(BACK), 3000);   // only if it actually said something while you were away
+  });
+  const mutter = () => setTimeout(() => { if (!document.hidden && !aside) say(pick(MUTTER), 4500); mutter(); }, rand(35000, 95000));
+  mutter();
+  // poke my portrait
+  $("#art").addEventListener("click", () => say(pick(["hey, that's my face", "ow", "stop poking me", "yes, that's really me", "made of 100% ascii"]), 2500));
   const look = (file) => { view = file; paintWhere(); };
   // prints something that didn't come from typing, like the easter eggs below
   const post = (nodes) => {
@@ -270,21 +299,32 @@
       return [line([[`cd: ${to}: No such file or directory`, "del"]])];
     }},
     pwd: { hidden: true, run: () => [line((who === "root" ? "/root" : "/home/" + S.user) + cwd.slice(1))] },
-    rm: { hidden: true, run: () => [line([["rm: nope. This site took way too many late nights to delete.", "del"]])] },
+    rm: { hidden: true, run: () => [line([["nope. this site took way too many late nights to delete", "del"]])] },
     sudo: { hidden: true, run: (args) => who === "root"
-      ? [line([["You're already root. Relax.", "dim"]])]
+      ? [line([["you're already root. relax", "dim"]])]
       : args[0] === "rm" ? CMDS.rm.run()
+      : args.join(" ").toLowerCase() === "make me a sandwich" ? [line([["okay.", "add"]])]
       : [line([[`${S.user} is not in the sudoers file. This incident will be reported.`, "del"]])] },
     exit: { hidden: true, run: () => {
-      if (who !== "root") return [line([["There's no exit, only ", "dim"], ["contact", "k"], [".", "dim"]])];
+      if (who !== "root") return [line([["there's no exit, only ", "dim"], ["contact", "k"]])];
       who = S.user; paintWhere();
-      return [line([["logout. Back to being me.", "dim"]])];
+      return [line([["logout. back to being me", "dim"]])];
     }},
+    make: { hidden: true, run: (args) => [line([[args.join(" ").toLowerCase() === "me a sandwich" ? "what? make it yourself" : "make: *** no rule to make that. try sudo", "dim"]])] },
+    vim: { hidden: true, run: () => [line([["you're in vim now. good luck getting out (", "dim"], [":q", "k"], [")", "dim"]])] },
+    ":q": { hidden: true, run: () => [line([["phew, you made it out", "dim"]])] },
+    coffee: { hidden: true, run: () => [line([["out of coffee. try again after the gym", "dim"]])] },
+    gym: { hidden: true, run: () => [line([["it's never a rest day", "dim"]])] },
+    music: { hidden: true, run: () => [line([["now playing: something i made at 3am", "dim"]])] },
+    ping: { hidden: true, run: () => [line([["pong", "add"]])] },
+    hi: { hidden: true, run: () => [line([["hey! try ", "dim"], ["help", "k"]])] },
+    sl: { hidden: true, run: () => [line([["choo choo. you meant ", "dim"], ["ls", "k"]])] },
+    42: { hidden: true, run: () => [line([["the answer to everything. still doesn't explain my sleep schedule", "dim"]])] },
     hack: { hidden: true, run: () => [
-      line([["Connecting to mainframe...", "dim"]]),
-      line([["Bypassing firewall ", "dim"], ["[##########]", "add"], [" 100%", "dim"]]),
-      line([["Access granted.", "add"]]),
-      line([["Just kidding. If you actually want to talk, try ", "dim"], ["contact", "k"], [".", "dim"]]),
+      line([["connecting to mainframe...", "dim"]]),
+      line([["bypassing firewall ", "dim"], ["[##########]", "add"], [" 100%", "dim"]]),
+      line([["access granted", "add"]]),
+      line([["jk. if you actually want to talk, try ", "dim"], ["contact", "k"]]),
     ]},
   });
   // ↑ ↑ ↓ ↓ ← → ← → b a makes you root
@@ -297,23 +337,23 @@
     kpos = 0;
     if (who === "root") return;
     who = "root"; paintWhere();
-    post([line([["Konami code accepted. You're root now. Don't break anything (", "add"], ["exit", "k"], [" to go back).", "add"]])]);
+    post([line([["konami code accepted. you're root now, don't break anything (", "add"], ["exit", "k"], [" to go back)", "add"]])]);
   });
   // the traffic lights do something too
   const [red, yellow, green] = document.querySelectorAll(".dots i");
   const win = $("#win");
   red.onclick = () => {
     if (!calm()) { win.classList.remove("shake"); void win.offsetWidth; win.classList.add("shake"); }
-    post([line([["Nice try. This window doesn't close.", "dim"]])]);
+    post([line([["nice try, this window doesn't close", "dim"]])]);
   };
-  yellow.onclick = () => post([line([["Can't minimise a portfolio. Scroll down instead?", "dim"]])]);
+  yellow.onclick = () => post([line([["can't minimise a portfolio. scroll down instead?", "dim"]])]);
   green.onclick = async () => {
     const d = document;
     try {
-      if (d.fullscreenElement) { await d.exitFullscreen(); post([line([["Fullscreen off.", "dim"]])]); }
-      else if (d.documentElement.requestFullscreen) { await d.documentElement.requestFullscreen(); post([line([["Fullscreen on. Press Esc or the green dot again to leave.", "dim"]])]); }
+      if (d.fullscreenElement) { await d.exitFullscreen(); post([line([["fullscreen off", "dim"]])]); }
+      else if (d.documentElement.requestFullscreen) { await d.documentElement.requestFullscreen(); post([line([["fullscreen on. esc or the green dot again to leave", "dim"]])]); }
       else throw 0;
-    } catch { post([line([["Your browser won't let me go fullscreen here.", "dim"]])]); }
+    } catch { post([line([["your browser won't let me go fullscreen here", "dim"]])]); }
   };
   win.addEventListener("animationend", () => win.classList.remove("shake"));
 
@@ -546,6 +586,7 @@
   const measure = () => {
     boxes = BTNS.map((b) => ({ b, x: b.offsetLeft + b.offsetWidth / 2, y: b.offsetTop + b.offsetHeight / 2, w: b.offsetWidth, h: b.offsetHeight }));
     barW = chips.clientWidth; barH = chips.clientHeight;
+    if (barW) outline();
   };
   const box = (b) => boxes.find((o) => o.b === b);
   // closest button to a point (so pressing in the little gaps still counts)
@@ -563,58 +604,81 @@
   let mode = "rest";                         // rest | press | drag | coast | land
   let current = null, goal = null, finger = null, onLand = null, raf = 0, last = 0;
   const isClear = (b) => b?.dataset.cmd === "clear";
-  // pull the glass past an edge and the bar bulges out right there, like two drops of liquid glass
-  // pulling on each other. only that bit of the edge moves; the rest of the bar stays put.
-  // B is how far the bulge sticks out (px): x for the round ends, y for the top/bottom edge.
-  const B = { x: 0, vx: 0, y: 0, vy: 0 };
+  // pull the glass past an edge and that bit of the bar stretches out after it, like a drop of
+  // liquid glass being pulled. the bar is drawn as one shape (fill, rim and shadow all follow the
+  // same outline), so the stretch is part of the bar and not a second piece stuck on top of it.
+  // B is how far, and which way, the stretch goes (px). C is the spot on the edge it pulls from.
+  const B = { x: 0, vx: 0, y: 0, vy: 0 }, C = { x: 0, y: 0 };
   const over = (v, lo, hi) => v < lo ? v - lo : v > hi ? v - hi : 0;
   const give = (o, max) => Math.sign(o) * max * (1 - Math.exp(-Math.abs(o) / (max * 2)));   // eases toward max, never past it
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-  // the bulge is its own bit of glass hugging the bar, cut to shape with a clip-path.
-  // it sits just under the bar so the highlight pill can slide into it
-  const bulge = el("div", "bulge");
-  bulge.setAttribute("aria-hidden", "true");
-  chips.before(bulge);
-  // plain glass on its own was too faint to see, so it gets a bright rim along its outer edge too
-  // (just the outside, not where it joins the bar)
   const SVGNS = "http://www.w3.org/2000/svg";
-  const rim = document.createElementNS(SVGNS, "svg"), rimPath = document.createElementNS(SVGNS, "path");
-  rim.setAttribute("class", "bulge-rim"); rim.setAttribute("aria-hidden", "true");
-  rim.append(rimPath);
-  chips.after(rim);
-  let bulgeAt = null;                        // the bar's box + corner radius, measured once per bulge
-  const paintBar = () => {
-    const ax = Math.abs(B.x), ay = Math.abs(B.y);
-    if (ax < .3 && ay < .3) { if (bulgeAt) { bulge.style.display = rim.style.display = "none"; bulgeAt = null; } return; }
-    if (!bulgeAt) {
-      const r = barRect || chips.getBoundingClientRect();
-      bulgeAt = { r, R: Math.min(parseFloat(getComputedStyle(chips).borderTopLeftRadius) || r.height / 2, r.height / 2) };
-      bulge.style.display = "block";
-    }
-    const { r, R } = bulgeAt, H = r.height, f = (n) => n.toFixed(2);
-    let x, y, w, h, path, edge;
-    if (ax >= ay) {
-      // off a round end: the end cap reaches out by e, and only the sliver outside the bar is drawn
-      const e = ax, right = B.x > 0;
-      w = R + e; h = H; y = r.top; x = right ? r.right - R : r.left - e;
-      const X = (n) => f(right ? n : w - n), s1 = right ? 1 : 0, s0 = right ? 0 : 1;
-      edge = `M${X(0)},0 H${X(e)} A${R},${R} 0 0 ${s1} ${X(e + R)},${R} V${f(H - R)} A${R},${R} 0 0 ${s1} ${X(e)},${H} H${X(0)}`;
-      path = edge + ` `
-        + `A${R},${R} 0 0 ${s0} ${X(R)},${f(H - R)} V${R} A${R},${R} 0 0 ${s0} ${X(0)},0 Z`;
-    } else {
-      // off the top or bottom: a soft hump under the pill that blends into the flat edge on both sides
-      const e = ay, up = B.y < 0;
-      w = clamp(P.w * 1.6, 40, r.width - 2 * R); h = e + .5;
-      x = clamp(r.left + P.x - w / 2, r.left + R, r.right - R - w); y = up ? r.top - e : r.bottom - .5;
-      const base = up ? f(h) : "0", peak = up ? "0" : f(h);
-      edge = `M0,${base} C${f(w * .32)},${base} ${f(w * .3)},${peak} ${f(w / 2)},${peak} C${f(w * .7)},${peak} ${f(w * .68)},${base} ${f(w)},${base}`;
-      path = edge + " Z";
-    }
-    const at = `display:block;transform:translate(${f(x)}px,${f(y)}px);width:${f(w)}px;height:${f(h)}px;`;
-    bulge.style.cssText = at + `clip-path:path("${path}")`;
-    rim.style.cssText = at;
-    rimPath.setAttribute("d", edge);
+  const svgEl = (tag, attrs = {}) => { const n = document.createElementNS(SVGNS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); return n; };
+  // the glass lives in a box a bit bigger than the bar (M px each side) so the stretch has room to go
+  const M = 40;
+  const glassBox = el("div", "barglass"), shell = el("div", "shell glass");
+  glassBox.setAttribute("aria-hidden", "true");
+  const shadow = svgEl("svg", { class: "bg-shadow" }), rim = svgEl("svg", { class: "bg-rim" });
+  shadow.innerHTML = `<defs><filter id="bgSh" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="13"/><feOffset dy="8"/></filter>
+    <mask id="bgMask" maskUnits="userSpaceOnUse" x="-200" y="-200" width="4000" height="1000"><rect x="-200" y="-200" width="4000" height="1000" fill="#fff"/><path fill="#000"/></mask></defs>
+    <path class="sh" filter="url(#bgSh)" mask="url(#bgMask)"/>`;
+  // rim: bright top-left fading out along the sides, a soft inner glow, and a thin rainbow at the round
+  // ends where the glass bends light the most
+  rim.innerHTML = `<defs><linearGradient id="bgRim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" style="stop-color:var(--rim-hi)"/><stop offset=".22" style="stop-color:var(--rim-hi);stop-opacity:0"/>
+      <stop offset=".74" style="stop-color:var(--rim-mid);stop-opacity:0"/><stop offset="1" style="stop-color:var(--rim-mid)"/></linearGradient>
+    <linearGradient id="bgRainbow" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="1" y2="0"></linearGradient>
+    <filter id="bgGlow" x="-10%" y="-50%" width="120%" height="200%"><feGaussianBlur stdDeviation="6"/></filter></defs>
+    <path class="glowp" filter="url(#bgGlow)"/><path class="rimp"/><path class="rainbow"/>`;
+  glassBox.append(shadow, shell, rim);
+  chips.before(glassBox);
+  const paths = [...shadow.querySelectorAll("path"), ...rim.querySelectorAll("path")];
+  const rainbow = rim.querySelector("#bgRainbow");
+  // the bar's outline as a ring of points, measured once per resize. straight edges get a point every
+  // 6px so a bump anywhere along them stays smooth
+  let ring = [], restD = "", R = 0, SIG = 40;
+  const outline = () => {
+    const W = barW, H = barH;
+    R = Math.min(parseFloat(getComputedStyle(chips).borderTopLeftRadius) || H / 2, H / 2, W / 2);
+    SIG = Math.max(R * 1.6, 40);
+    const pts = [];
+    const edge = (x0, y0, x1, y1) => { const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 6)); for (let i = 0; i < n; i++) pts.push([x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n]); };
+    const arc = (cx, cy, a0) => { for (let i = 0; i < 16; i++) { const a = a0 + Math.PI / 2 * i / 16; pts.push([cx + R * Math.cos(a), cy + R * Math.sin(a)]); } };
+    edge(R, 0, W - R, 0); arc(W - R, R, -Math.PI / 2); edge(W, R, W, H - R); arc(W - R, H - R, 0);
+    edge(W - R, H, R, H); arc(R, H - R, Math.PI / 2); edge(0, H - R, 0, R); arc(R, R, Math.PI);
+    ring = pts;
+    const a = (x, y) => `A${R},${R} 0 0 1 ${M + x},${M + y}`;
+    restD = `M${M + R},${M} H${M + W - R} ${a(W, R)} V${M + H - R} ${a(W - R, H)} H${M + R} ${a(0, H - R)} V${M + R} ${a(R, 0)} Z`;
+    glassBox.style.setProperty("--bar-h", H + "px");
+    // rainbow runs in from each round end, violet at the very tip through to red, then clear
+    rainbow.setAttribute("x1", M); rainbow.setAttribute("x2", M + W);
+    const hues = ["275 90% 72%", "220 95% 68%", "185 90% 60%", "130 80% 62%", "50 95% 62%", "0 90% 68%"];
+    const reach = Math.min(R * 1.5, W / 4) / W, stop = (o, c, op) => `<stop offset="${o.toFixed(4)}" style="stop-color:${c ? `hsl(${c})` : "#fff"};stop-opacity:${op}"/>`;
+    rainbow.innerHTML = [...hues.map((h, i) => stop(reach * i / hues.length, h, "var(--rba)")), stop(reach, "", 0), stop(1 - reach, "", 0),
+      ...hues.slice().reverse().map((h, i) => stop(1 - reach + reach * (i + 1) / hues.length, h, "var(--rba)"))].join("");
+    shapeOn = true; paintShape();
   };
+  // nearest point on the edge, for working out where a pull grabs the bar
+  const grab = (x, y) => { let best = ring[0], bd = Infinity; for (const p of ring) { const d = (p[0] - x) ** 2 + (p[1] - y) ** 2; if (d < bd) { bd = d; best = p; } } C.x = best[0]; C.y = best[1]; };
+  let shapeOn = false;
+  const setShape = (d) => {
+    const cp = `path("${d}")`;
+    shell.style.clipPath = cp; rim.style.clipPath = cp;   // the rim is clipped too, so only its inner half shows
+    for (const p of paths) p.setAttribute("d", d);
+    shadow.querySelector("mask path").setAttribute("d", d);
+  };
+  const paintShape = () => {
+    if (!ring.length) return;
+    if (Math.hypot(B.x, B.y) < .3) { if (shapeOn) { shapeOn = false; setShape(restD); } return; }
+    shapeOn = true;
+    // every point near the grab spot gets pulled the same way, less and less the further away it is
+    const s2 = SIG * SIG;
+    setShape("M" + ring.map(([x, y]) => {
+      const w = Math.exp(-((x - C.x) ** 2 + (y - C.y) ** 2) / s2);
+      return (M + x + B.x * w).toFixed(1) + "," + (M + y + B.y * w).toFixed(1);
+    }).join("L") + "Z");
+  };
+  const paintBar = paintShape;
   const limits = (s) => { const hw = P.w * s / 2 + 4, hh = P.h * s / 2 + 3; return { lx: hw, hx: barW - hw, ly: hh, hy: barH - hh }; };
   const spring = (pos, vel, to, k, c, dt) => { vel += (-k * (pos - to) - c * vel) * dt; return [pos + vel * dt, vel]; };
   const kick = () => { if (!raf) { last = performance.now(); raf = requestAnimationFrame(step); } };
@@ -643,7 +707,13 @@
     if (mode === "drag" && finger) {
       // stays right under the finger, with just enough lag to feel like it has some weight
       const L = limits(LIFT), o = box(nearest(P.x, P.y));
-      bx = give(over(finger.x, L.lx, L.hx), 24); by = give(over(finger.y, 0, barH), 16);
+      // how far the finger is past where the glass can go: sideways past the last button, or off the bar
+      const ox = over(finger.x, L.lx, L.hx), oy = over(finger.y, 0, barH), ol = Math.hypot(ox, oy);
+      if (ol > 0) {
+        const m = give(ol, 16 + 8 * Math.abs(ox) / ol);   // a bit more give sideways than up or down
+        bx = ox / ol * m; by = oy / ol * m;
+        grab(finger.x + ox / ol * R, finger.y + oy / ol * R);
+      }
       // the glass can go as far as the bar has stretched, so it always stays inside it
       [P.x, P.vx] = spring(P.x, P.vx, clamp(finger.x, L.lx + Math.min(0, B.x), L.hx + Math.max(0, B.x)), 900, 45, dt);
       [P.y, P.vy] = spring(P.y, P.vy, clamp(finger.y, L.ly + Math.min(0, B.y), L.hy + Math.max(0, B.y)), 900, 45, dt);
@@ -655,8 +725,8 @@
       P.x += P.vx * dt; P.y += P.vy * dt;
       const L = limits(LIFT);
       // hitting an end gives the bar a little knock too
-      if (P.x < L.lx) { B.vx -= Math.min(400, Math.abs(P.vx) * .25); P.x = L.lx; P.vx = Math.abs(P.vx) * .55; }
-      else if (P.x > L.hx) { B.vx += Math.min(400, Math.abs(P.vx) * .25); P.x = L.hx; P.vx = -Math.abs(P.vx) * .55; }
+      if (P.x < L.lx) { C.x = 0; C.y = barH / 2; B.vx -= Math.min(400, Math.abs(P.vx) * .25); P.x = L.lx; P.vx = Math.abs(P.vx) * .55; }
+      else if (P.x > L.hx) { C.x = barW; C.y = barH / 2; B.vx += Math.min(400, Math.abs(P.vx) * .25); P.x = L.hx; P.vx = -Math.abs(P.vx) * .55; }
       if (P.y < L.ly) { P.y = L.ly; P.vy = Math.abs(P.vy) * .55; } else if (P.y > L.hy) { P.y = L.hy; P.vy = -Math.abs(P.vy) * .55; }
       sTo = LIFT;
       if (Math.hypot(P.vx, P.vy) < 260) { goal = nearest(P.x, P.y); mode = "land"; }
@@ -835,14 +905,14 @@
     svg.style.cssText = "position:absolute;width:0;height:0;overflow:hidden";
     svg.append(defs); document.body.append(svg);
     // displacement map: red pushes sideways, green pushes up/down, strongest right at the rim
-    const lensMap = (w, h, r, bezel) => {
+    const lensMap = (w, h, r, bezel, inset = 0) => {
       const c = document.createElement("canvas"); c.width = w; c.height = h;
       const g = c.getContext("2d"), img = g.createImageData(w, h), px = img.data;
-      const hx = w / 2, hy = h / 2;
+      const hx = w / 2, hy = h / 2, ix = hx - inset, iy = hy - inset;
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
         const i = (y * w + x) * 4;
         px[i] = px[i + 1] = px[i + 2] = 128; px[i + 3] = 255;
-        const qx = Math.abs(x + .5 - hx) - (hx - r), qy = Math.abs(y + .5 - hy) - (hy - r);
+        const qx = Math.abs(x + .5 - hx) - (ix - r), qy = Math.abs(y + .5 - hy) - (iy - r);
         const ox = Math.max(qx, 0), oy = Math.max(qy, 0), ol = Math.hypot(ox, oy);
         const dist = r - ol - Math.min(Math.max(qx, qy), 0);     // how far inside the rounded edge
         if (dist <= 0 || dist >= bezel) continue;
@@ -855,20 +925,28 @@
       g.putImageData(img, 0, 0);
       return c.toDataURL();
     };
-    const lens = (node, id) => {
+    // inset: how far in from the node's edge the glass shape actually starts (the bottom bar's box is
+    // bigger than the bar so it has room to stretch)
+    const lens = (node, id, inset = 0, radius = () => parseFloat(getComputedStyle(node).borderTopLeftRadius) || 0) => {
       let last = "";
       const build = () => {
-        const w = Math.round(node.offsetWidth), h = Math.round(node.offsetHeight);
-        const r = Math.min(parseFloat(getComputedStyle(node).borderTopLeftRadius) || 0, h / 2, w / 2);
-        if (!w || !h || last === `${w}x${h}x${r}`) return;
+        const w = Math.round(node.offsetWidth), h = Math.round(node.offsetHeight), ih = h - 2 * inset;
+        const r = Math.min(radius(), ih / 2, w / 2 - inset);
+        if (!w || ih <= 0 || last === `${w}x${h}x${r}`) return;
         last = `${w}x${h}x${r}`;
-        const bezel = Math.min(16, h / 2), scale = Math.min(26, h * .55);
+        const bezel = Math.min(16, ih / 2), scale = Math.min(26, ih * .55);
+        // real glass splits colours a little where it bends light, so red, green and blue each get
+        // pushed a slightly different amount. that's the faint rainbow fringe right at the rim
+        const split = (k, keep) => `<feDisplacementMap in="soft" in2="map" scale="${(scale * k).toFixed(1)}" xChannelSelector="R" yChannelSelector="G" result="d${keep}"/>
+          <feColorMatrix in="d${keep}" type="matrix" values="${keep === "r" ? "1 0 0 0 0" : "0 0 0 0 0"}  ${keep === "g" ? "0 1 0 0 0" : "0 0 0 0 0"}  ${keep === "b" ? "0 0 1 0 0" : "0 0 0 0 0"}  0 0 0 1 0" result="${keep}"/>`;
         const f = document.createElementNS(NS, "filter");
         f.id = id;
         for (const [k, v] of Object.entries({ x: 0, y: 0, width: w, height: h, filterUnits: "userSpaceOnUse", primitiveUnits: "userSpaceOnUse", "color-interpolation-filters": "sRGB" })) f.setAttribute(k, v);
-        f.innerHTML = `<feImage href="${lensMap(w, h, r, bezel)}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="map"/>
+        f.innerHTML = `<feImage href="${lensMap(w, h, r, bezel, inset)}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="map"/>
           <feGaussianBlur in="SourceGraphic" stdDeviation="4" edgeMode="duplicate" result="soft"/>
-          <feDisplacementMap in="soft" in2="map" scale="${scale}" xChannelSelector="R" yChannelSelector="G"/>`;
+          ${split(1.12, "r")}${split(1, "g")}${split(.88, "b")}
+          <feComposite in="r" in2="g" operator="arithmetic" k2="1" k3="1" result="rg"/>
+          <feComposite in="rg" in2="b" operator="arithmetic" k2="1" k3="1"/>`;
         defs.querySelector("#" + id)?.remove();
         defs.append(f);
         const v = `url(#${id}) saturate(1.5) brightness(1.04)`;
@@ -879,7 +957,7 @@
       new ResizeObserver(afterFrame(build)).observe(node);   // rebuilding mid-resize is wasted work, so once a frame max
     };
     lens($(".bar"), "lg-bar");
-    lens(chips, "lg-chips");
+    lens(shell, "lg-chips", M, () => R);
   }
 
   // ---------- start ----------

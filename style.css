@@ -12,6 +12,7 @@
   --win: rgb(22 27 34 / .55); --dot: rgb(240 246 252 / .11);
   --glass: rgb(40 46 56 / .38); --rim-hi: rgb(255 255 255 / .2); --rim-mid: rgb(255 255 255 / .09); --rim-lo: rgb(255 255 255 / .04);
   --glow: rgb(255 255 255 / .045); --sheen: rgb(255 255 255 / .05); --lift: rgb(255 255 255 / .13); --hover: rgb(255 255 255 / .09); --rim-glow: rgb(255 255 255 / .6);
+  --rba: .55;   /* how strong the rainbow at the glass edges is */
 }
 :root[data-theme=light] {
   color-scheme: light;
@@ -22,6 +23,7 @@
   --win: rgb(255 255 255 / .55); --dot: rgb(31 35 40 / .13);
   --glass: rgb(255 255 255 / .42); --rim-hi: rgb(255 255 255 / .6); --rim-mid: rgb(255 255 255 / .3); --rim-lo: rgb(0 0 0 / .05);
   --glow: rgb(255 255 255 / .28); --sheen: rgb(255 255 255 / .22); --lift: rgb(255 255 255 / .6); --hover: rgb(255 255 255 / .55); --rim-glow: rgb(255 255 255 / 1);
+  --rba: .7;
 }
 
 * { box-sizing: border-box; min-width: 0; }
@@ -73,6 +75,16 @@ a:hover { color: var(--add); }
   background:
     radial-gradient(220px circle at var(--mx) var(--my), color-mix(in srgb, var(--hover) calc(var(--hl) * 100%), transparent), transparent 70%),
     linear-gradient(180deg, var(--sheen), transparent 50%);
+}
+/* the title bar is a capsule like the bottom bar, so it gets the rainbow at its round ends too */
+.bar::before {
+  background:
+    radial-gradient(140px circle at var(--mx) var(--my), color-mix(in srgb, var(--rim-glow) calc(var(--hl) * 100%), transparent), transparent 70%),
+    linear-gradient(90deg, hsl(275 90% 72% / var(--rba)), hsl(220 95% 68% / var(--rba)) 6px, hsl(185 90% 60% / var(--rba)) 12px,
+      hsl(130 80% 62% / var(--rba)) 18px, hsl(50 95% 62% / var(--rba)) 24px, hsl(0 90% 68% / var(--rba)) 28px, transparent 34px,
+      transparent calc(100% - 34px), hsl(0 90% 68% / var(--rba)) calc(100% - 28px), hsl(50 95% 62% / var(--rba)) calc(100% - 24px),
+      hsl(130 80% 62% / var(--rba)) calc(100% - 18px), hsl(185 90% 60% / var(--rba)) calc(100% - 12px), hsl(220 95% 68% / var(--rba)) calc(100% - 6px), hsl(275 90% 72% / var(--rba))),
+    linear-gradient(135deg, var(--rim-hi), transparent 22%, transparent 74%, var(--rim-mid));
 }
 .win::after { background: radial-gradient(320px circle at var(--mx) var(--my), color-mix(in srgb, var(--hover) calc(var(--hl) * 70%), transparent), transparent 70%); }
 
@@ -160,6 +172,7 @@ a:hover { color: var(--add); }
   flex: 1; font: inherit; font-size: 16px; color: var(--ink); caret-color: var(--add);
   background: transparent; border: 0; outline: 0; padding: 6px 0;
 }
+.root #cmd { caret-color: var(--del); }   /* the cursor goes red with the prompt when you're root */
 
 /* text blurs a little as it slides under the bottom bar, instead of just getting cut off */
 .edge {
@@ -198,14 +211,21 @@ a:hover { color: var(--add); }
   will-change: transform;
 }
 .thumb.on { opacity: 1; }
-/* the bit of glass that bulges out of the bar when you pull the pill past its edge. main.js shapes it */
-.bulge {
-  position: fixed; left: 0; top: 0; z-index: 10; display: none; pointer-events: none;
-  background: linear-gradient(var(--sheen), var(--sheen)), var(--glass);
-  -webkit-backdrop-filter: blur(8px) saturate(1.5) brightness(1.04); backdrop-filter: blur(8px) saturate(1.5) brightness(1.04);
+/* the bar's glass is drawn behind the buttons as one shape (main.js shapes it), in a box a bit bigger
+   than the bar so it has room to stretch when you pull the highlight out */
+.barglass {
+  --m: 40px; position: fixed; z-index: 10; pointer-events: none; left: 50%; transform: translateX(-50%);
+  bottom: calc(12px + env(safe-area-inset-bottom) - var(--m));
+  width: calc(min(1040px, 100vw - 24px) + 2 * var(--m)); height: calc(var(--bar-h, 56px) + 2 * var(--m));
 }
-.bulge-rim { position: fixed; left: 0; top: 0; z-index: 11; display: none; pointer-events: none; overflow: visible; }
-.bulge-rim path { fill: none; stroke: var(--rim-hi); stroke-width: 1.2; stroke-linecap: round; filter: drop-shadow(0 2px 4px rgb(0 0 0 / .25)); }
+.barglass > * { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; }
+.shell.glass { position: absolute; box-shadow: none; border-radius: 0; }
+.shell::before { display: none; }
+.bg-shadow .sh { fill: rgb(0 0 0 / .3); }
+.bg-rim path { fill: none; }
+.bg-rim .glowp { stroke: var(--glow); stroke-width: 22; }
+.bg-rim .rimp { stroke: url(#bgRim); stroke-width: 2.4; }
+.bg-rim .rainbow { stroke: url(#bgRainbow); stroke-width: 2.6; }
 .thumb.lift {
   background: radial-gradient(120% 90% at 50% 0%, var(--sheen), transparent 60%), var(--lift);
   box-shadow: inset 0 1px 2px var(--rim-hi), inset 0 -1px 2px var(--rim-lo), inset 0 0 14px var(--glow), 0 8px 22px rgb(0 0 0 / .22);
@@ -232,11 +252,12 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--add); outline-o
 }
 /* accessibility settings. apple says to test these, so I did */
 @media (prefers-reduced-transparency: reduce) {
-  .glass, .win, .glass.lens, .bulge { background: var(--surface) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+  .glass, .win, .glass.lens { background: var(--surface) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
   .glass::after, .win::after { display: none; }
   .thumb, .thumb.lift { background: var(--fill-on); box-shadow: none; }
   body::before { display: none; }
   .edge { display: none; }
+  .bg-rim .rainbow, .bg-rim .glowp { display: none; }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .glass, .win { background: var(--surface); }
