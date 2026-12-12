@@ -265,15 +265,20 @@
   };
   const AWAY = ["come back, i'm still here", "psst, over here", "don't leave me in the background", "i'll wait",
     "hello? anyone?", "you left your terminal open", "i miss you already"];
-  const BACK = ["oh hey, you're back", "welcome back", "knew you'd come back", "missed you"];
   const MUTTER = ["probably fixing a bug rn", "brb, gym", "still compiling...", "it's 3am and i'm still coding",
     "try the konami code", "there are hidden commands btw", "sudo make me a sandwich", "have you tried turning it off and on again",
     "works on my machine", "hire me?"];
-  document.addEventListener("visibilitychange", () => {
+  // counts as away when the tab is hidden or you've clicked into another window. the moment you're
+  // back, the title goes straight back to normal
+  const away = (e) => {
     clearTimeout(awayT);
-    if (document.hidden) awayT = setTimeout(() => say(pick(AWAY)), rand(2000, 9000));
-    else if (aside) say(pick(BACK), 3000);   // only if it actually said something while you were away
-  });
+    // clicking into my cv's pdf viewer blurs the page too, but you haven't gone anywhere
+    if (document.hidden || (e.type === "blur" && document.activeElement?.tagName !== "IFRAME")) awayT = setTimeout(() => say(pick(AWAY)), rand(2000, 9000));
+    else if (aside) say("");
+  };
+  document.addEventListener("visibilitychange", away);
+  addEventListener("blur", away);
+  addEventListener("focus", away);
   const mutter = () => setTimeout(() => { if (!document.hidden && !aside) say(pick(MUTTER), 4500); mutter(); }, rand(35000, 95000));
   mutter();
   // poke my portrait
@@ -1080,6 +1085,8 @@ void main() {
     addEventListener("scroll", glow, { passive: true });
     addEventListener("resize", glow, { passive: true });
     if (window.ResizeObserver) { const ro = new ResizeObserver(glow); for (const p of panes) ro.observe(p.g); }
+    // and while output is typing out the window grows a little every frame, so follow that too
+    new MutationObserver(glow).observe(out, { childList: true, subtree: true, characterData: true });
   }
 
   // ---------- liquid glass lensing ----------
