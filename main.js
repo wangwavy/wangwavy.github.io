@@ -283,9 +283,7 @@
   const post = (nodes) => {
     const blk = el("div", "blk");
     blk.append(...nodes);
-    out.append(blk);
-    while (out.childElementCount > KEEP) out.firstElementChild.remove();
-    followBlock(blk);
+    addOut(blk);
     if (!calm()) stream(nodes);
   };
   const DIRS = Object.values(FILES).filter((f) => f.endsWith("/")).map((f) => f.slice(0, -1));
@@ -427,8 +425,14 @@
 
   // ---------- running a command ----------
   const hist = [];
-  const KEEP = 40;
   let hpos = 0;
+  // only the last 40 things stay on screen. spamming used to grow the page forever and slow everything down
+  const KEEP = 40;
+  const addOut = (n) => {
+    out.append(n);
+    while (out.childElementCount > KEEP) out.firstElementChild.remove();
+    followBlock(n);
+  };
   async function exec(raw, { echo = true, record = true } = {}) {
     const text = raw.trim();
     if (record && text && hist[hist.length - 1] !== text) { hist.push(text); if (hist.length > 200) hist.shift(); }
@@ -440,10 +444,7 @@
 
     const blk = el("div", "blk");
     if (echo) blk.append(line([...ps(), " ", text], "echo"));
-    out.append(blk);
-    // only the last 40 commands stay on screen. spamming used to grow the page forever and slow everything down
-    while (out.childElementCount > KEEP) out.firstElementChild.remove();
-    followBlock(blk);
+    addOut(blk);
     if (!text) return;
 
     let nodes;
@@ -552,7 +553,7 @@
       const last = parts[parts.length - 1];
       const hits = completions(parts).filter((p) => p.startsWith(last));
       if (hits.length === 1) { parts[parts.length - 1] = hits[0]; input.value = parts.join(" ") + (parts.length === 1 ? " " : ""); }
-      else if (hits.length > 1) { const l = line([[hits.join("   "), "dim"]]); out.append(l); followBlock(l); }
+      else if (hits.length > 1) addOut(line([[hits.join("   "), "dim"]]));
     }
     else if (e.key === "l" && e.ctrlKey) { e.preventDefault(); clearScreen(); mark(""); }
   });
@@ -634,7 +635,7 @@
   const paths = [...shadow.querySelectorAll("path"), ...rim.querySelectorAll("path")];
   // the bar's outline as a ring of points, measured once per resize. straight edges get a point every
   // 6px so a bump anywhere along them stays smooth
-  let ring = [], restD = "", R = 0, SIG = 40, fx = null;
+  let ring = [], restD = "", R = 0, SIG = 40, shapeOn = false, fx = null;
   const outline = () => {
     const W = barW, H = barH;
     R = Math.min(parseFloat(getComputedStyle(chips).borderTopLeftRadius) || H / 2, H / 2, W / 2);
@@ -653,7 +654,6 @@
   };
   // nearest point on the edge, for working out where a pull grabs the bar
   const grab = (x, y) => { let best = ring[0], bd = Infinity; for (const p of ring) { const d = (p[0] - x) ** 2 + (p[1] - y) ** 2; if (d < bd) { bd = d; best = p; } } C.x = best[0]; C.y = best[1]; };
-  let shapeOn = false;
   const setShape = (d) => {
     const cp = `path("${d}")`;
     shell.style.clipPath = cp; rim.style.clipPath = cp;   // the rim is clipped too, so only its inner half shows
@@ -671,7 +671,6 @@
       return (M + x + B.x * w).toFixed(1) + "," + (M + y + B.y * w).toFixed(1);
     }).join("L") + "Z");
   };
-  const paintBar = paintShape;
   // ---------- liquid glass light (webgl) ----------
   // the light on the glass is drawn with webgl, so it works on phones too (safari can't run svg
   // filters on what's behind an element, webgl doesn't care). it does three things, the same way apple's
@@ -750,7 +749,7 @@ void main() {
   gl_FragColor = o;
 }`;
   // sets up one canvas. returns null if webgl isn't there, and the css glass stays as it was
-  const glassGL = (canvas) => {
+  const glassGL = (canvas, lost) => {
     const gl = canvas.getContext("webgl", { premultipliedAlpha: true, antialias: false, alpha: true });
     if (!gl) return null;
     const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null; };
@@ -787,7 +786,8 @@ void main() {
       set("uLight", -Math.SQRT1_2, -Math.SQRT1_2);
       set("uShine", lightMode ? .3 : .16); set("uGlare", lightMode ? 1 : .8); set("uDark", lightMode ? .22 : .5); set("uShadow", lightMode ? .13 : .3);
     };
-    canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); canvas.remove(); });
+    // if the gpu drops the canvas (rare, low memory on phones), quietly go back to the plain glass
+    canvas.addEventListener("webglcontextlost", () => { canvas.remove(); lost?.(); }, { once: true });
     return { gl, set, setTex, size, draw, light };
   };
 
@@ -798,7 +798,10 @@ void main() {
     if (solid()) return null;
     const fxBox = el("div", "glassfx"), cv = document.createElement("canvas");
     fxBox.setAttribute("aria-hidden", "true"); fxBox.append(cv);
-    const g = glassGL(cv);
+    const g = glassGL(cv, () => {
+      fx = null; fxBox.remove(); document.documentElement.classList.remove("fx-chips");
+      thumb.style.opacity = ""; shapeOn = true; paintShape();
+    });
     if (!g) return null;
     chips.after(fxBox);
     document.documentElement.classList.add("fx-chips");
@@ -852,13 +855,15 @@ void main() {
   const limits = (s) => { const hw = P.w * s / 2 + 4, hh = P.h * s / 2 + 3; return { lx: hw, hx: barW - hw, ly: hh, hy: barH - hh }; };
   const spring = (pos, vel, to, k, c, dt) => { vel += (-k * (pos - to) - c * vel) * dt; return [pos + vel * dt, vel]; };
   const kick = () => { if (!raf) { last = performance.now(); raf = requestAnimationFrame(step); } };
-  const swell = new Map();                   // last scale I gave each label, so I only touch the ones that change
+  const swell = new Map();
+  let thumbWH = "";                   // last scale I gave each label, so I only touch the ones that change
 
   const paint = () => {
     const sp = Math.hypot(P.vx, P.vy), st = calm() ? 0 : Math.min(.22, sp / 4000);
     const along = sp > 1 ? Math.abs(P.vx) / sp : 1;   // stretch the way it's moving, squash the other way
     const sx = P.s * (1 + st * along - st * .5 * (1 - along)), sy = P.s * (1 + st * (1 - along) - st * .5 * along);
-    thumb.style.width = P.w + "px"; thumb.style.height = P.h + "px";
+    const wh = P.w.toFixed(1) + "px," + P.h.toFixed(1) + "px";
+    if (thumbWH !== wh) { thumbWH = wh; [thumb.style.width, thumb.style.height] = wh.split(","); }
     thumb.style.transform = `translate(${(P.x - P.w / 2).toFixed(2)}px, ${(P.y - P.h / 2).toFixed(2)}px) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
     thumb.classList.toggle("on", P.shown);
     sqx = sx / P.s; sqy = sy / P.s;
@@ -926,7 +931,7 @@ void main() {
     [B.y, B.vy] = spring(B.y, B.vy, by, 520, 26, dt);
     if (sx && Math.sign(B.x) === -sx) B.x = B.vx = 0;
     if (sy && Math.sign(B.y) === -sy) B.y = B.vy = 0;
-    paint(); paintBar(); fx?.draw();
+    paint(); paintShape(); fx?.draw();
     // stop the loop once it's settled (also while a finger is just resting on a button)
     const o = goal && box(goal);
     const settled = (mode === "rest" || mode === "press")
@@ -936,7 +941,7 @@ void main() {
     if (!settled) { raf = requestAnimationFrame(step); return; }
     raf = 0;
     if (o) { P.x = o.x; P.y = o.y; P.vx = P.vy = 0; }
-    P.s = sTo; P.vs = 0; Lm = lTo; Lv = 0; B.x = B.y = B.vx = B.vy = 0; paint(); paintBar(); fx?.draw();
+    P.s = sTo; P.vs = 0; Lm = lTo; Lv = 0; B.x = B.y = B.vx = B.vy = 0; paint(); paintShape(); fx?.draw();
   }
 
   // puts the glass on a button: glides there if it's already showing, otherwise just appears
@@ -1044,29 +1049,37 @@ void main() {
   // as you get close. no hover on touch screens, so phones skip this.
   if (prefers("(hover: hover) and (pointer: fine)") && !solid()) {
     const panes = [...document.querySelectorAll(".glass, .win")].map((g) => ({ g, big: g.classList.contains("win"), was: {} }));
-    let pt = null, scrolling = 0;
-    // only touch a value when it actually changed. the main window is huge, and repainting its glow on
-    // every scroll frame (auto-scroll included) was what made spamming commands stutter, so it waits
-    // until the scrolling stops. the bars are small and stay live.
+    // the main window is huge, so its light isn't a css gradient (repainting that every scroll frame is
+    // what made spamming commands stutter). it's two small blobs, a soft glow and a rim light, that
+    // just slide around. moving them is basically free, so they follow the mouse even mid-scroll
+    for (const p of panes) if (p.big) {
+      p.lights = ["soft", "rim"].map((k) => { const d = document.createElement("div"); d.className = "wlight " + k; d.setAttribute("aria-hidden", "true"); d.append(document.createElement("i")); p.g.prepend(d); return d; });
+    }
+    let pt = null;
+    // only touch a value when it actually changed
     const put = (p, k, v) => { if (p.was[k] !== v) { p.was[k] = v; p.g.style.setProperty(k, v); } };
     const glow = afterFrame(() => {
       for (const p of panes) {
-        if (p.big && scrolling) continue;
-        if (!pt) { put(p, "--hl", "0"); continue; }
-        const r = p.g.getBoundingClientRect(), x = pt.x - r.left, y = pt.y - r.top;
-        const away = Math.hypot(Math.max(0, -x, x - r.width), Math.max(0, -y, y - r.height));
+        const r = pt && p.g.getBoundingClientRect(), x = pt ? pt.x - r.left : 0, y = pt ? pt.y - r.top : 0;
+        const away = pt ? Math.hypot(Math.max(0, -x, x - r.width), Math.max(0, -y, y - r.height)) : 999;
         const hl = away > 120 ? "0" : (1 - away / 120).toFixed(2);   // fades in as you get near
+        if (p.lights) {
+          if (p.was.hl !== hl) { p.was.hl = hl; for (const d of p.lights) d.style.opacity = hl; }
+          const t = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
+          if (hl !== "0" && p.was.t !== t) { p.was.t = t; for (const d of p.lights) d.firstChild.style.transform = t; }
+          continue;
+        }
         put(p, "--hl", hl);
         if (hl !== "0") { put(p, "--mx", Math.round(x) + "px"); put(p, "--my", Math.round(y) + "px"); }
       }
     });
     addEventListener("pointermove", (e) => { if (e.pointerType !== "touch") { pt = { x: e.clientX, y: e.clientY }; glow(); } }, { passive: true });
     root.addEventListener("pointerleave", () => { pt = null; glow(); });
-    addEventListener("scroll", () => {
-      clearTimeout(scrolling);
-      scrolling = setTimeout(() => { scrolling = 0; glow(); }, 150);
-      glow();
-    }, { passive: true });
+    // the mouse can sit still while the window moves under it: scrolling, the window growing as output
+    // comes in, or the browser being resized. all of those re-aim the light
+    addEventListener("scroll", glow, { passive: true });
+    addEventListener("resize", glow, { passive: true });
+    if (window.ResizeObserver) { const ro = new ResizeObserver(glow); for (const p of panes) ro.observe(p.g); }
   }
 
   // ---------- liquid glass lensing ----------
@@ -1142,12 +1155,13 @@ void main() {
     const bar = $(".bar");
     if (solid()) return null;
     const cv = document.createElement("canvas"); cv.className = "barfx"; cv.setAttribute("aria-hidden", "true");
-    const g = glassGL(cv);
+    let dead = false;
+    const g = glassGL(cv, () => { dead = true; root.classList.remove("fx-bar"); });
     if (!g) return null;
     bar.append(cv); root.classList.add("fx-bar");
     const lay = () => {
       const w = bar.offsetWidth, h = bar.offsetHeight, r = Math.min(parseFloat(getComputedStyle(bar).borderTopLeftRadius) || 0, h / 2);
-      if (!w || !h) return;
+      if (dead || !w || !h) return;
       g.size(w, h, 3); g.set("uBc", w / 2, h / 2); g.set("uBh", w / 2, h / 2); g.set("uBr", r); g.light(); g.draw();
     };
     lay();
