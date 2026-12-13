@@ -84,7 +84,7 @@ a:hover { color: var(--add); }
 }
 /* when webgl draws the rim light (main.js), the css rim steps aside and only the mouse glow stays */
 .fx-bar .bar::before { background: var(--spot); }
-.barfx { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; border-radius: inherit; }
+.barfx { position: absolute; inset: -14px; width: calc(100% + 28px); height: calc(100% + 28px); z-index: 1; pointer-events: none; }   /* pokes out 14px so the press lens can stand proud (main.js E) */
 /* the main window's mouse light lives on two small layers that just slide around (main.js), not in a
    gradient painted across the whole window. repainting that huge gradient is why the light used to sit
    still while the window grew or scrolled, then jump back to the mouse.

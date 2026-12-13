@@ -1217,7 +1217,9 @@ void main() {
     lens(shell, "lg-chips", M, () => R);
   }
 
-  // the title bar gets the same light on its rim
+  // the title bar gets the same light on its rim, and the same press lens as the bottom bar's highlight:
+  // press the theme button or a dot and a drop of glass lifts off it, bending the bar under it, then
+  // sinks back when you let go. the canvas pokes out E px past the bar so the drop can stand proud of it
   const barFx = (() => {
     const bar = $(".bar");
     if (solid()) return null;
@@ -1226,11 +1228,80 @@ void main() {
     const g = glassGL(cv, () => { dead = true; root.classList.remove("fx-bar"); });
     if (!g) return null;
     bar.append(cv); root.classList.add("fx-bar");
+    const E = 14, tc = el("canvas");
+    let w = 0, h = 0, r = 0, dpr = 1;
     const lay = () => {
-      const w = bar.offsetWidth, h = bar.offsetHeight, r = Math.min(radiusOf(bar), h / 2);
+      w = bar.offsetWidth; h = bar.offsetHeight; r = Math.min(radiusOf(bar), h / 2);
       if (dead || !w || !h) return;
-      g.size(w, h, 3); g.set("uBc", w / 2, h / 2); g.set("uBh", w / 2, h / 2); g.set("uBr", r); g.light(); g.draw();
+      dpr = g.size(w + 2 * E, h + 2 * E, 3);
+      g.set("uBc", E + w / 2, E + h / 2); g.set("uBh", w / 2, h / 2); g.set("uBr", r); g.light();
+      if (L > 0) texture();                  // new size or theme mid-press, so the picture under the drop goes stale
+      draw();
     };
+    // a picture of the bar for the lens to bend: its fill and edge, the dots, the title and the sun/moon,
+    // drawn fresh on each press since the title keeps changing
+    const texture = () => {
+      const W = w + 2 * E, H = h + 2 * E, bx = bar.getBoundingClientRect();
+      tc.width = Math.round(W * dpr); tc.height = Math.round(H * dpr);
+      const c = tc.getContext("2d"), cs = getComputedStyle(document.documentElement), v = (k) => cs.getPropertyValue(k).trim();
+      const at = (n) => { const b = n.getBoundingClientRect(); return { x: E + b.left - bx.left, y: E + b.top - bx.top, w: b.width, h: b.height }; };
+      c.scale(dpr, dpr);
+      c.fillStyle = v("--lens-bg"); c.fillRect(0, 0, W, H);
+      c.beginPath(); c.roundRect ? c.roundRect(E + .5, E + .5, w - 1, h - 1, r) : c.rect(E, E, w, h);
+      c.fillStyle = v("--lens-fill"); c.fill(); c.lineWidth = 1; c.strokeStyle = v("--lens-rim"); c.stroke();
+      for (const d of bar.querySelectorAll(".dots i")) {
+        const o = at(d); c.beginPath(); c.arc(o.x + o.w / 2, o.y + o.h / 2, o.w / 2, 0, 7); c.fillStyle = getComputedStyle(d).backgroundColor; c.fill();
+      }
+      const t = bar.querySelector(".title"), ts = getComputedStyle(t), to = at(t);
+      c.font = `${ts.fontWeight} ${ts.fontSize} ${ts.fontFamily}`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = ts.color;
+      c.fillText(t.textContent, to.x + to.w / 2, to.y + to.h / 2 + .5, to.w);
+      const svg = [...bar.querySelectorAll(".mode svg")].find((n) => getComputedStyle(n).display !== "none");
+      if (svg) {
+        const o = at(svg);
+        c.save(); c.translate(o.x, o.y); c.scale(o.w / 24, o.h / 24);
+        c.strokeStyle = c.fillStyle = v("--tint"); c.lineWidth = 1.8; c.lineCap = c.lineJoin = "round";
+        for (const n of svg.children) {
+          const path = n.tagName === "circle" ? new Path2D() : new Path2D(n.getAttribute("d"));
+          if (n.tagName === "circle") path.arc(+n.getAttribute("cx"), +n.getAttribute("cy"), +n.getAttribute("r"), 0, 7);
+          svg.classList.contains("moon") ? c.fill(path) : c.stroke(path);
+        }
+        c.restore();
+      }
+      g.setTex(tc); g.set("uTexSize", W, H);
+    };
+    // the drop: grows from the size of what you pressed into the full lens. L is how far it's lifted
+    const D = { x: 0, y: 0, w: 0, h: 0, LW: 0, LH: 0 };
+    let L = 0, Lvel = 0, to = 0, raf = 0, prev = 0;
+    function draw() {
+      if (dead || !w) return;
+      const la = clamp(L * 2.5, 0, 1);
+      g.set("uLa", la);
+      if (la > 0) {
+        const e = clamp(L, 0, 1.2);
+        g.set("uLc", D.x, D.y); g.set("uLh", (D.w + (D.LW - D.w) * e) / 2, (D.h + (D.LH - D.h) * e) / 2);
+      }
+      g.draw();
+    }
+    const step = (now) => {
+      const dt = Math.min(.032, (now - prev) / 1000); prev = now;
+      [L, Lvel] = spring(L, Lvel, to, 420, 30, dt); if (L < 0) L = Lvel = 0;
+      const done = Math.abs(L - to) < .002 && Math.abs(Lvel) < .01;
+      if (done) { L = to; Lvel = 0; }
+      draw();
+      raf = done ? 0 : requestAnimationFrame(step);
+    };
+    const go = (t) => { to = t; if (!raf) { prev = performance.now(); raf = requestAnimationFrame(step); } };
+    bar.addEventListener("pointerdown", (e) => {
+      const hit = e.target.closest?.(".dots i, .mode");
+      if (dead || calm() || !hit || !w) return;
+      const bx = bar.getBoundingClientRect(), b = hit.getBoundingClientRect();
+      D.x = E + b.left - bx.left + b.width / 2; D.y = E + b.top - bx.top + b.height / 2; D.w = b.width; D.h = b.height;
+      // a dot gets a round drop, the theme button a capsule, both standing a little taller than the bar
+      D.LH = Math.round(Math.min(h + 2 * E - 4, (b.height + 12) * 1.18)); D.LW = hit.matches(".dots i") ? D.LH : Math.round(Math.max(D.LH * 1.45, b.width + 22));
+      g.set("uThick", D.LH * .3); g.set("uDist", D.LH * .42); g.set("uZoom", 1.12);
+      texture(); go(1);
+    });
+    for (const ev of ["pointerup", "pointercancel", "pointerleave"]) bar.addEventListener(ev, () => { if (to) go(0); });
     lay();
     if (window.ResizeObserver) new ResizeObserver(afterFrame(lay)).observe(bar);
     return { lay };
