@@ -255,6 +255,12 @@ a:hover { color: var(--add); }
   position: absolute; inset: var(--drop-e, 0px); border-radius: 999px;
   box-shadow: inset 0 1px 2px var(--rim-hi), inset 0 -1px 2px var(--rim-lo), inset 0 0 14px var(--glow);
 }
+/* the lens's shadow. it's its own element on top of the lens, because anything under the lens gets bent into it.
+   an outer shadow never paints inside its own box, so the lens still shows through */
+.droplens.shade { clip-path: none; z-index: 13; }
+.droplens.shade > i { box-shadow: 0 5px 16px rgb(0 0 0 / .3); }
+:root[data-theme=light] .droplens.shade > i { box-shadow: 0 5px 16px rgb(0 0 0 / .13); }
+.droplens.shade > i::before { display: none; }
 .thumb.lift {
   background: radial-gradient(120% 90% at 50% 0%, var(--sheen), transparent 60%), var(--lift);
   box-shadow: inset 0 1px 2px var(--rim-hi), inset 0 -1px 2px var(--rim-lo), inset 0 0 14px var(--glow), 0 8px 22px rgb(0 0 0 / .22);

@@ -805,8 +805,10 @@ void main() {
   else if (abs(db) < 6.0) o = rimRGB(db, barN(p), 0.12);
   if (uLa > 0.0) {
     float dl = lensD(p);
-    // the drop's shadow, only outside it now that you can see through the lens
-    float sh = uShadow * (1.0 - smoothstep(-6.0, 12.0, lensD(p - vec2(0.0, 5.0)))) * smoothstep(-1.0, 1.0, dl) * uLa;
+    // the drop's shadow, only outside it now that you can see through the lens. not in chrome: the real
+    // lens there shrinks what's under it, so it saw this shadow just past its edge and drew it again inside
+    // as a second border. chrome gets a css shadow on top instead, where the lens can't see it
+    float sh = uShadow * (1.0 - smoothstep(-6.0, 12.0, lensD(p - vec2(0.0, 5.0)))) * smoothstep(-1.0, 1.0, dl) * uLa * (1.0 - uSee);
     o = o * (1.0 - sh) + vec4(0.0, 0.0, 0.0, sh);
     if (dl < 1.0 && uSee < 0.5) {   // in chrome a real element bends the page instead (see the drop further down)
       float a = clamp(0.5 - dl * uDpr, 0.0, 1.0) * uLa;
@@ -879,14 +881,14 @@ void main() {
   // the bottom bar's light and the drag lens share one canvas, sat just above the buttons.
   // Lm is how far the highlight has lifted into a lens (0 resting, 1 fully lifted)
   let Lm = 0, Lv = 0, sqx = 1, sqy = 1;
-  let drop = null;
+  let drop = null, shade = null;   // shade: the lens's shadow, sitting above it so the lens can't see it
   const DROP_E = 14;   // chrome only: the lifted lens as a real element so it bends the actual page (set up further down)
   const makeFx = () => {
     if (solid()) return null;
     const fxBox = el("div", "glassfx"), cv = el("canvas");
     fxBox.setAttribute("aria-hidden", "true"); fxBox.append(cv);
     const g = glassGL(cv, () => {
-      fx = null; fxBox.remove(); document.documentElement.classList.remove("fx-chips"); drop?.remove(); drop = null;
+      fx = null; fxBox.remove(); document.documentElement.classList.remove("fx-chips"); drop?.remove(); shade?.remove(); drop = shade = null;
       thumb.style.opacity = thumb.style.transition = "";
     });
     if (!g) return null;
@@ -926,10 +928,10 @@ void main() {
         if (drop) {
           // it stays one size (so its bend map never has to be redrawn) and gets scaled into shape instead
           const b = cv.getBoundingClientRect(), k = b.width / W || 1;   // k: how much the bar has swollen
-          drop.style.transform = `translate(${(b.left + (M + P.x) * k - LW / 2 - DROP_E).toFixed(2)}px, ${(b.top + (M + P.y) * k - LH / 2 - DROP_E).toFixed(2)}px) scale(${(lw * k / LW).toFixed(3)}, ${(lh * k / LH).toFixed(3)})`;
+          shade.style.transform = drop.style.transform = `translate(${(b.left + (M + P.x) * k - LW / 2 - DROP_E).toFixed(2)}px, ${(b.top + (M + P.y) * k - LH / 2 - DROP_E).toFixed(2)}px) scale(${(lw * k / LW).toFixed(3)}, ${(lh * k / LH).toFixed(3)})`;
         }
       }
-      if (drop) { drop.style.opacity = la.toFixed(3); drop.style.visibility = la > 0 ? "visible" : "hidden"; }
+      for (const n of drop ? [drop, shade] : []) { n.style.opacity = la.toFixed(3); n.style.visibility = la > 0 ? "visible" : "hidden"; }
       g.draw();
     };
     const layout = () => {
@@ -941,7 +943,7 @@ void main() {
       LH = Math.round(bh + 34); LW = Math.round(Math.max(LH * 1.45, bw + 34));
       g.set("uBc", M + barW / 2, M + barH / 2); g.set("uBh", barW / 2, barH / 2); g.set("uBr", R);
       g.edge(barH); g.lens(LH); g.set("uSee", drop ? 1 : 0);
-      if (drop) { drop.style.width = LW + 2 * DROP_E + "px"; drop.style.height = LH + 2 * DROP_E + "px"; }
+      for (const n of drop ? [drop, shade] : []) { n.style.width = LW + 2 * DROP_E + "px"; n.style.height = LH + 2 * DROP_E + "px"; }
       g.light(); texture(); draw(true);
     };
     return { layout, draw, texture, light: g.light };
@@ -1349,7 +1351,9 @@ void main() {
       // missing at the sides and left two blue streaks. so the box is DROP_E bigger all round, and clip-path
       // trims what you see back down to the capsule
       drop = el("div", "droplens"); drop.setAttribute("aria-hidden", "true"); drop.append(el("i"));
-      drop.style.setProperty("--drop-e", DROP_E + "px"); document.body.append(drop);
+      shade = el("div", "droplens shade"); shade.setAttribute("aria-hidden", "true"); shade.append(el("i"));
+      for (const n of [drop, shade]) n.style.setProperty("--drop-e", DROP_E + "px");
+      document.body.append(drop, shade);
       if (barW) fx.layout();
       lens(drop, "lg-drop", DROP_E, () => 999, ZOOM);
     }
