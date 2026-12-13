@@ -880,49 +880,6 @@ void main() {
     return { gl, set, setTex, size, draw, light };
   };
 
-  // ---------- colour blobs behind everything ----------
-  // big soft patches of my colours drifting behind the dots, so the clear glass has something to bend.
-  // they only move ~15 times a second: the window and bars redo their blur every time what's behind
-  // them changes, and the blobs move so slowly you can't tell the difference anyway
-  const blobs = (() => {
-    const layer = el("div", "blobs"); layer.setAttribute("aria-hidden", "true");
-    // which colour, size (of the screen's long side), where it hangs out, how many seconds per loop, phase
-    const B = [[1, .42, .18, .22, 61, 0], [2, .36, .82, .3, 73, 2], [3, .34, .7, .88, 89, 4], [4, .4, .22, .8, 67, 1]]
-      .map(([c, r, x, y, s, p]) => ({ c, r, x, y, s, p, n: layer.appendChild(el("i")), X: 0, Y: 0, R: 0 }));
-    document.body.prepend(layer);
-    let size = "";
-    const place = (now) => {
-      const vw = innerWidth, vh = innerHeight, m = Math.max(vw, vh), t = now / 1000, k = `${vw}x${vh}`;
-      for (const b of B) {
-        const a = t * 2 * Math.PI / b.s + b.p;
-        b.R = b.r * m; b.X = (b.x + .16 * Math.sin(a)) * vw; b.Y = (b.y + .13 * Math.cos(a * .77 + b.p)) * vh;
-        if (size !== k) b.n.style.width = b.n.style.height = `${2 * b.R}px`;
-        b.n.style.transform = `translate3d(${(b.X - b.R).toFixed(1)}px, ${(b.Y - b.R).toFixed(1)}px, 0)`;
-      }
-      size = k;
-    };
-    // the bars' bent edges look at a drawn picture of what's behind them, not the real page, so they
-    // get the blobs painted in too (ox/oy: where that picture's corner sits on screen)
-    const paint = (c, ox, oy) => {
-      const cs = getComputedStyle(document.documentElement);
-      for (const b of B) {
-        const col = cs.getPropertyValue("--b" + b.c).trim(), x = b.X - ox, y = b.Y - oy;
-        if (!col || !b.R) continue;
-        const gr = c.createRadialGradient(x, y, 0, x, y, b.R);
-        gr.addColorStop(0, col); gr.addColorStop(1, col.replace(/,\s*[\d.]+\)$/, ",0)"));
-        c.fillStyle = gr; c.fillRect(x - b.R, y - b.R, 2 * b.R, 2 * b.R);
-      }
-    };
-    const subs = [];
-    let n = 0;
-    const frame = (now) => { place(now); if (++n % 2 === 0) for (const f of subs) f(); later(); };
-    const later = () => setTimeout(() => requestAnimationFrame(frame), 66);   // rAF doesn't run in a hidden tab, so it pauses itself
-    place(calm() ? 0 : performance.now());
-    if (!calm()) later();
-    addEventListener("resize", afterFrame(() => place(calm() ? 0 : performance.now())));
-    return { paint, subs };
-  })();
-
   // the bottom bar's light and the drag lens share one canvas, sat just above the buttons.
   // Lm is how far the highlight has lifted into a lens (0 resting, 1 fully lifted)
   let Lm = 0, Lv = 0, sqx = 1, sqy = 1;
@@ -947,7 +904,6 @@ void main() {
       const c = tc.getContext("2d"), cs = getComputedStyle(document.documentElement), v = (k) => cs.getPropertyValue(k).trim();
       c.scale(dpr, dpr);
       c.fillStyle = v("--lens-bg"); c.fillRect(0, 0, W, H);
-      const fb = fxBox.getBoundingClientRect(); blobs.paint(c, fb.left, fb.top);
       c.beginPath(); c.roundRect ? c.roundRect(M + .5, M + .5, barW - 1, barH - 1, R) : c.rect(M, M, barW, barH);
       c.fillStyle = v("--lens-fill"); c.fill();
       c.lineWidth = 1; c.strokeStyle = v("--lens-rim"); c.stroke();
@@ -991,7 +947,6 @@ void main() {
     return { layout, draw, texture, light: g.light };
   };
   fx = makeFx();
-  blobs.subs.push(() => { if (fx && barW) { fx.texture(); fx.draw(true); } });
   document.fonts?.ready.then(() => { if (barW) fx?.texture(); fx?.draw(true); });
   const limits = (s) => { const hw = P.w * s / 2 + 4, hh = P.h * s / 2 + 3; return { lx: hw, hx: barW - hw, ly: hh, hy: barH - hh }; };
   const spring = (pos, vel, to, k, c, dt) => { vel += (-k * (pos - to) - c * vel) * dt; return [pos + vel * dt, vel]; };
@@ -1228,6 +1183,70 @@ void main() {
     new MutationObserver(glow).observe(out, { childList: true, subtree: true, characterData: true });
   }
 
+  // ---------- the dots react to you ----------
+  // the grey dots get drawn on a canvas instead of css, so the ones near your mouse or finger swell up,
+  // light up blue and lean away from it. only the patch around the pointer gets redrawn, never the whole
+  // screen, and nothing runs at all while the pointer sits still
+  (() => {
+    if (calm()) return;   // reduced motion keeps the plain css dots
+    const cv = el("canvas", "bgdots"), c = cv.getContext("2d");
+    if (!c) return;
+    cv.setAttribute("aria-hidden", "true"); document.body.prepend(cv); root.classList.add("fx-dots");
+    const G = 22, R = 130, PAD = 14;   // grid gap (same as the css), how far the effect reaches, room for pushed dots
+    let vw = 0, vh = 0, base = "", hi = "", raf = 0, lit = null;
+    const P = { x: 0, y: 0, tx: 0, ty: 0, a: 0, ta: 0 };   // eased pointer, where it's heading, how lit up it is
+    // clears a box and redraws every dot that lives in it, swollen and pushed by the pointer
+    const paint = (x0, y0, x1, y1) => {
+      x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(vw, x1); y1 = Math.min(vh, y1);
+      if (x1 <= x0 || y1 <= y0) return;
+      c.clearRect(x0, y0, x1 - x0, y1 - y0);
+      c.save(); c.beginPath(); c.rect(x0, y0, x1 - x0, y1 - y0); c.clip();
+      for (let gy = Math.floor((y0 - G / 2) / G) * G + G / 2; gy < y1 + G; gy += G) {
+        for (let gx = Math.floor((x0 - G / 2) / G) * G + G / 2; gx < x1 + G; gx += G) {
+          const dx = gx - P.x, dy = gy - P.y, d = Math.hypot(dx, dy) || 1;
+          const k = d < R ? (1 - d / R) ** 2 * P.a : 0, push = k * 9, x = gx + dx / d * push, y = gy + dy / d * push;
+          c.globalAlpha = 1; c.fillStyle = base; c.beginPath(); c.arc(x, y, 1.3 * (1 + k), 0, 7); c.fill();
+          if (k > .02) { c.globalAlpha = k; c.fillStyle = hi; c.beginPath(); c.arc(x, y, 1.3 * (1 + 1.2 * k), 0, 7); c.fill(); }
+        }
+      }
+      c.restore();
+    };
+    const full = () => {
+      vw = innerWidth; vh = innerHeight;
+      const dpr = Math.min(2, devicePixelRatio || 1);
+      cv.width = Math.round(vw * dpr); cv.height = Math.round(vh * dpr); c.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const cs = getComputedStyle(root); base = cs.getPropertyValue("--dot").trim(); hi = cs.getPropertyValue("--dot-hi").trim();
+      paint(0, 0, vw, vh); lit = null;
+    };
+    const frame = () => {
+      raf = 0;
+      P.x += (P.tx - P.x) * .3; P.y += (P.ty - P.y) * .3; P.a += (P.ta - P.a) * .14;
+      const still = Math.abs(P.tx - P.x) < .3 && Math.abs(P.ty - P.y) < .3 && Math.abs(P.ta - P.a) < .01;
+      if (still) { P.x = P.tx; P.y = P.ty; P.a = P.ta; }
+      const r = R + PAD, box = [P.x - r, P.y - r, P.x + r, P.y + r];
+      // redraw where it was lit last time and where it is now, in one go
+      const u = lit ? [Math.min(box[0], lit[0]), Math.min(box[1], lit[1]), Math.max(box[2], lit[2]), Math.max(box[3], lit[3])] : box;
+      paint(...u);
+      lit = P.a > 0 ? box : null;
+      if (!still) raf = requestAnimationFrame(frame);
+    };
+    const kick = () => { if (!raf) raf = requestAnimationFrame(frame); };
+    const at = (e) => {
+      if (P.a < .02) { P.x = e.clientX; P.y = e.clientY; }   // coming back in: start where the pointer is, don't slide over
+      P.tx = e.clientX; P.ty = e.clientY; P.ta = 1; kick();
+    };
+    const off = () => { P.ta = 0; kick(); };
+    addEventListener("pointermove", at, { passive: true });
+    addEventListener("pointerdown", at, { passive: true });
+    addEventListener("pointerup", (e) => { if (e.pointerType !== "mouse") off(); }, { passive: true });
+    addEventListener("pointercancel", off, { passive: true });
+    root.addEventListener("pointerleave", off);
+    addEventListener("blur", off);
+    full();
+    addEventListener("resize", afterFrame(full));
+    new MutationObserver(full).observe(root, { attributes: true, attributeFilter: ["data-theme"] });   // new colours on a theme flip
+  })();
+
   // ---------- liquid glass lensing ----------
   // chromium can run an svg filter on whatever's behind an element, so there the bars actually bend
   // the page near their rounded edges like real glass. other browsers keep the plain glass from the css.
@@ -1333,7 +1352,6 @@ void main() {
       // the top bar sits on the window, not the page, so its bent edge has to see the window's tint too.
       // with just the page colour here the edge looked darker than the bar's surroundings
       c.fillStyle = v("--lens-bg"); c.fillRect(0, 0, W, H);
-      blobs.paint(c, bx.left - E, bx.top - E);
       c.fillStyle = getComputedStyle(bar.parentElement).backgroundColor; c.fillRect(0, 0, W, H);
       c.beginPath(); c.roundRect ? c.roundRect(E + .5, E + .5, w - 1, h - 1, r) : c.rect(E, E, w, h);
       c.fillStyle = v("--lens-fill"); c.fill(); c.lineWidth = 1; c.strokeStyle = v("--lens-rim"); c.stroke();
@@ -1392,7 +1410,6 @@ void main() {
     for (const ev of ["pointerup", "pointercancel", "pointerleave"]) bar.addEventListener(ev, () => { if (to) go(0); });
     lay();
     if (window.ResizeObserver) new ResizeObserver(afterFrame(lay)).observe(bar);
-    blobs.subs.push(() => { if (!dead && w) { texture(); draw(); } });
     return { lay };
   })();
   // light and dark mode light the glass a bit differently, and the lens's picture has to be redrawn
