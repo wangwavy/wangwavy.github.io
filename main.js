@@ -748,6 +748,7 @@ uniform vec2 uWB, uWC; uniform float uWS;
 uniform float uLa; uniform vec2 uLc, uLh; uniform float uZoom, uThick, uDist;
 uniform sampler2D uTex; uniform vec2 uTexSize;
 uniform vec2 uLight; uniform float uShine, uGlare, uDark, uShadow;
+uniform float uBT, uBD, uBA;
 float rr(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
 vec2 unwarp(vec2 p) {
   if (uWS <= 0.0) return p;
@@ -790,11 +791,26 @@ vec3 lensColor(vec2 p, float d) {
   vec4 l = rimRGB(d, n, 0.3);
   return c * (1.0 - l.a) + l.rgb;
 }
+// the bar's own thick edge, the same bend as the lifted lens: near the rim the glass looks outward,
+// so the picture past the edge gets pulled in and curved, then it fades into the plain glass inside
+vec4 barGlass(vec2 p, float d) {
+  vec2 n = barN(p);
+  float x = clamp(1.0 + d / uBT, 0.0, 1.0);
+  float ti = asin(x * x), tt = asin(sin(ti) / 1.4);
+  vec2 off = n * -tan(tt - ti) * uBD;
+  vec3 c = vec3(texture2D(uTex, (p + off * 1.2) / uTexSize).r,
+                texture2D(uTex, (p + off) / uTexSize).g,
+                texture2D(uTex, (p + off * 0.8) / uTexSize).b);
+  float a = clamp(0.5 - d * uDpr, 0.0, 1.0) * x * x * uBA;
+  vec4 l = rimRGB(d, n, 0.3);
+  return vec4(c * a, a) * (1.0 - l.a) + l;
+}
 void main() {
   vec2 p = vec2(gl_FragCoord.x, uRes.y * uDpr - gl_FragCoord.y) / uDpr;
   vec4 o = vec4(0.0);
   float db = barD(p);
-  if (abs(db) < 6.0) o = rimRGB(db, barN(p), 0.12);
+  if (uBT > 0.0 && db < 1.0 && db > -uBT) o = barGlass(p, db);
+  else if (abs(db) < 6.0) o = rimRGB(db, barN(p), 0.12);
   if (uLa > 0.0) {
     float dl = lensD(p);
     float sh = uShadow * (1.0 - smoothstep(-6.0, 12.0, lensD(p - vec2(0.0, 5.0)))) * uLa;
@@ -843,6 +859,7 @@ void main() {
       // dark hairline does more of the work there. toned down a bit, the edges were too bright
       set("uLight", -Math.SQRT1_2, -Math.SQRT1_2);
       set("uShine", lightMode ? .2 : .09); set("uGlare", lightMode ? .6 : .45); set("uDark", lightMode ? .2 : .45); set("uShadow", lightMode ? .13 : .3);
+      set("uBA", lightMode ? .75 : .9);     // how solid the bent edge band is before it fades into the glass
     };
     // if the gpu drops the canvas (rare, low memory on phones), quietly go back to the plain glass
     canvas.addEventListener("webglcontextlost", () => { canvas.remove(); lost?.(); }, { once: true });
@@ -909,6 +926,7 @@ void main() {
       const bh = Math.max(...boxes.map((o) => o.h)), bw = Math.max(...boxes.map((o) => o.w));
       LH = Math.round((bh + 12) * 1.18); LW = Math.round(Math.max(LH * 1.45, bw + 22));
       g.set("uBc", M + barW / 2, M + barH / 2); g.set("uBh", barW / 2, barH / 2); g.set("uBr", R);
+      g.set("uBT", Math.min(barH * .26, 15)); g.set("uBD", barH * .42);   // the bar's own bent edge, kept shallow so it stays clear of the labels
       g.set("uThick", LH * .3); g.set("uDist", LH * .42); g.set("uZoom", 1.12);
       g.light(); texture(); draw(true);
     };
@@ -1235,11 +1253,12 @@ void main() {
       if (dead || !w || !h) return;
       dpr = g.size(w + 2 * E, h + 2 * E, 3);
       g.set("uBc", E + w / 2, E + h / 2); g.set("uBh", w / 2, h / 2); g.set("uBr", r); g.light();
-      if (L > 0) texture();                  // new size or theme mid-press, so the picture under the drop goes stale
-      draw();
+      g.set("uBT", Math.min(h * .26, 15)); g.set("uBD", h * .42);
+      texture(); draw();
     };
-    // a picture of the bar for the lens to bend: its fill and edge, the dots, the title and the sun/moon,
-    // drawn fresh on each press since the title keeps changing
+    // a picture of the bar for the glass to bend: its fill and edge, the dots, the title and the sun/moon.
+    // the edge band only ever looks outward past the rim, so a stale title there doesn't matter, but a
+    // press redraws it anyway since the drop looks straight down at the title
     const texture = () => {
       const W = w + 2 * E, H = h + 2 * E, bx = bar.getBoundingClientRect();
       tc.width = Math.round(W * dpr); tc.height = Math.round(H * dpr);
