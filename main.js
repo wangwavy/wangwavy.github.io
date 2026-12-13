@@ -665,7 +665,12 @@
   };
   // measured once per press, because the bar itself stretches mid-drag and would move under the finger
   let barRect = null;
-  const local = (e) => { const r = barRect || chips.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  // the bar grows a touch while you hold it (barS), so this works from its middle, which never moves
+  let barS = 1;
+  const local = (e) => {
+    const r = barRect || chips.getBoundingClientRect();
+    return { x: barW / 2 + (e.clientX - r.left - r.width / 2) / barS, y: barH / 2 + (e.clientY - r.top - r.height / 2) / barS };
+  };
 
   const P = { x: 0, y: 0, vx: 0, vy: 0, s: 1, vs: 0, w: 0, h: 0, shown: false };
   const LIFT = 1.1;                          // how much it swells when picked up
@@ -951,8 +956,8 @@ void main() {
         g.set("uLc", M + P.x, M + P.y); g.set("uLh", lw / 2, lh / 2);
         if (drop) {
           // it stays one size (so its bend map never has to be redrawn) and gets scaled into shape instead
-          const b = cv.getBoundingClientRect();
-          drop.style.transform = `translate(${(b.left + M + P.x - LW / 2).toFixed(2)}px, ${(b.top + M + P.y - LH / 2).toFixed(2)}px) scale(${(lw / LW).toFixed(3)}, ${(lh / LH).toFixed(3)})`;
+          const b = cv.getBoundingClientRect(), k = b.width / W || 1;   // k: how much the bar has swollen
+          drop.style.transform = `translate(${(b.left + (M + P.x) * k - LW / 2).toFixed(2)}px, ${(b.top + (M + P.y) * k - LH / 2).toFixed(2)}px) scale(${(lw * k / LW).toFixed(3)}, ${(lh * k / LH).toFixed(3)})`;
         }
       }
       if (drop) { drop.style.opacity = la.toFixed(3); drop.style.visibility = la > 0 ? "visible" : "hidden"; }
@@ -989,6 +994,9 @@ void main() {
     thumb.style.transform = `translate(${(P.x - P.w / 2).toFixed(2)}px, ${(P.y - P.h / 2).toFixed(2)}px) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
     thumb.classList.toggle("on", P.shown);
     sqx = sx / P.s; sqy = sy / P.s;
+    // holding the lens swells the whole bar a little, smoothly, riding the same spring as the lift
+    const bs = 1 + .04 * clamp(Lm, 0, 1.2);
+    if (Math.abs(bs - barS) > .0005 || (bs === 1 && barS !== 1)) { barS = bs; document.documentElement.style.setProperty("--bar-s", bs.toFixed(4)); }
     // with webgl the lens takes over from the plain pill as it lifts. the pill's css fade is switched off
     // meanwhile, or it lags a frame behind the lens and the two outlines overlap
     if (fx) {
@@ -1011,9 +1019,11 @@ void main() {
     let sTo = 1, bx = 0, by = 0;           // bx/by: how far the bar should stretch this frame
     if (mode === "drag" && finger) {
       // stays right under the finger, with just enough lag to feel like it has some weight
-      const L = limits(LIFT), o = box(nearest(P.x, P.y));
-      // how far the finger is past where the glass can go: sideways past the last button, or off the bar
-      const ox = over(finger.x, L.lx, L.hx), oy = over(finger.y, 0, barH), ol = Math.hypot(ox, oy);
+      // like the app store's tab bar it only slides sideways. it doesn't follow you up or down, it just
+      // hops to whichever row you're nearest (the bar is two rows on a phone)
+      const L = limits(LIFT), o = box(nearest(P.x, P.y)), row = box(nearest(finger.x, finger.y)).y;
+      // how far the finger is past where the glass can go sideways, past the first or last button
+      const ox = over(finger.x, L.lx, L.hx), oy = 0, ol = Math.abs(ox);
       if (ol > 0) {
         const m = give(ol, 16 + 8 * Math.abs(ox) / ol);   // a bit more give sideways than up or down
         bx = ox / ol * m; by = oy / ol * m;
@@ -1021,7 +1031,7 @@ void main() {
       }
       // the glass can go as far as the bar has stretched, so it always stays inside it
       [P.x, P.vx] = spring(P.x, P.vx, clamp(finger.x, L.lx + Math.min(0, B.x), L.hx + Math.max(0, B.x)), 900, 45, dt);
-      [P.y, P.vy] = spring(P.y, P.vy, clamp(finger.y, L.ly + Math.min(0, B.y), L.hy + Math.max(0, B.y)), 900, 45, dt);
+      [P.y, P.vy] = spring(P.y, P.vy, row, 600, 40, dt);
       P.w += (o.w - P.w) * .3; P.h += (o.h - P.h) * .3;
       sTo = LIFT;
     } else if (mode === "coast") {
@@ -1129,8 +1139,9 @@ void main() {
     const now = performance.now(), recent = was.hist.filter((h) => now - h.t < 100);
     if (recent.length > 1) {
       const a = recent[0], z = recent[recent.length - 1], dt = Math.max(16, z.t - a.t) / 1000;
-      P.vx = (z.x - a.x) / dt; P.vy = (z.y - a.y) / dt;
-    } else P.vx = P.vy = 0;
+      P.vx = (z.x - a.x) / dt;
+    } else P.vx = 0;
+    P.vy = 0;   // a flick only throws it sideways too
     mode = "coast"; onLand = run; kick();
   };
   chips.addEventListener("pointerup", release(true));
