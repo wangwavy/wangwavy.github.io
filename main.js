@@ -1216,13 +1216,13 @@ void main() {
           <feColorMatrix in="d${keep}" type="matrix" values="${keep === "r" ? "1 0 0 0 0" : "0 0 0 0 0"}  ${keep === "g" ? "0 1 0 0 0" : "0 0 0 0 0"}  ${keep === "b" ? "0 0 1 0 0" : "0 0 0 0 0"}  0 0 0 1 0" result="${keep}"/>`;
         const f = svgEl("filter", { id, x: 0, y: 0, width: w, height: h, filterUnits: "userSpaceOnUse", primitiveUnits: "userSpaceOnUse", "color-interpolation-filters": "sRGB" });
         f.innerHTML = `<feImage href="${lensMap(w, h, r, bezel, inset)}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="map"/>
-          <feGaussianBlur in="SourceGraphic" stdDeviation="4" edgeMode="duplicate" result="soft"/>
+          <feGaussianBlur in="SourceGraphic" stdDeviation=".6" edgeMode="duplicate" result="soft"/>
           ${split(1.14, "r")}${split(1, "g")}${split(.86, "b")}
           <feComposite in="r" in2="g" operator="arithmetic" k2="1" k3="1" result="rg"/>
           <feComposite in="rg" in2="b" operator="arithmetic" k2="1" k3="1"/>`;
         defs.querySelector("#" + id)?.remove();
         defs.append(f);
-        const v = `url(#${id}) saturate(1.5) brightness(1.04)`;
+        const v = `url(#${id}) saturate(1.6)`;
         node.style.backdropFilter = v; node.style.webkitBackdropFilter = v;
       };
       build();

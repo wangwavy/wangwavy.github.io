@@ -10,7 +10,7 @@
   --ink: #e6edf3; --k: #ffa657; --v: #a5d6ff; --cc: #848f9d; --dim: #9ba5b1;
   --add: #3fb950; --del: #f85149; --tint: #4493f8;
   --win: rgb(22 27 34 / .55); --dot: rgb(240 246 252 / .11);
-  --glass: rgb(40 46 56 / .38); --rim-hi: rgb(255 255 255 / .2); --rim-mid: rgb(255 255 255 / .09); --rim-lo: rgb(255 255 255 / .04);
+  --glass: rgb(20 24 30 / .34); --rim-hi: rgb(255 255 255 / .2); --rim-mid: rgb(255 255 255 / .09); --rim-lo: rgb(255 255 255 / .04);
   --glow: rgb(255 255 255 / .045); --sheen: rgb(255 255 255 / .05); --lift: rgb(255 255 255 / .13); --hover: rgb(255 255 255 / .09); --rim-glow: rgb(255 255 255 / .6);
   /* what the drag lens sees under it: the page, the bar's fill and the bar's edge */
   --lens-bg: #0d1117; --lens-fill: #20262e; --lens-rim: rgb(255 255 255 / .16);
@@ -25,7 +25,7 @@
   --ink: #1f2328; --k: #953800; --v: #0a3069; --cc: #656e78; --dim: #57606a;
   --add: #1a7f37; --del: #cf222e; --tint: #0969da;
   --win: rgb(255 255 255 / .55); --dot: rgb(31 35 40 / .13);
-  --glass: rgb(255 255 255 / .42); --rim-hi: rgb(255 255 255 / .6); --rim-mid: rgb(255 255 255 / .3); --rim-lo: rgb(0 0 0 / .05);
+  --glass: rgb(255 255 255 / .34); --rim-hi: rgb(255 255 255 / .6); --rim-mid: rgb(255 255 255 / .3); --rim-lo: rgb(0 0 0 / .05);
   --glow: rgb(255 255 255 / .28); --sheen: rgb(255 255 255 / .22); --lift: rgb(255 255 255 / .6); --hover: rgb(255 255 255 / .55); --rim-glow: rgb(255 255 255 / 1);
   --lens-bg: #f2f2f7; --lens-fill: #fdfdff; --lens-rim: rgb(0 0 0 / .1);
 }
@@ -49,13 +49,14 @@ a:hover { color: var(--add); }
 .k { color: var(--k); } .v { color: var(--v); } .cc { color: var(--cc); }
 .dim { color: var(--dim); } .add { color: var(--add); } .del { color: var(--del); }
 
-/* the liquid glass look: mostly clear, a light blur that lifts colour a bit, a soft hairline rim that
-   fades out along the sides (a hard white line looked cheap), and a faint inner glow.
-   on chrome/edge, main.js also bends the page at the edges. */
+/* the liquid glass look, the way macOS does it: clear, not frosted. no real blur, just a light dim
+   (--glass) so the labels stay readable over whatever's behind, a touch more colour, a soft hairline rim
+   that fades out along the sides, and a faint inner glow. the thick bent edge is drawn by main.js (webgl),
+   and on chrome/edge it also bends the actual page behind the bars. */
 .glass {
   position: relative; isolation: isolate;
   background: var(--glass);
-  -webkit-backdrop-filter: blur(8px) saturate(1.5) brightness(1.04); backdrop-filter: blur(8px) saturate(1.5) brightness(1.04);
+  -webkit-backdrop-filter: blur(.6px) saturate(1.6); backdrop-filter: blur(.6px) saturate(1.6);
   border: 0;
   box-shadow:
     inset 0 1px 2px var(--rim-mid), inset 0 -1px 2px var(--rim-lo),
@@ -181,10 +182,11 @@ a:hover { color: var(--add); }
 }
 .root #cmd { caret-color: var(--del); }   /* the cursor goes red with the prompt when you're root */
 
-/* text blurs a little as it slides under the bottom bar, instead of just getting cut off */
+/* text softens a touch as it slides under the bottom bar, like macOS's scroll edge. kept light so the
+   bar still reads as clear glass */
 .edge {
   position: fixed; left: 0; right: 0; bottom: 0; height: calc(110px + env(safe-area-inset-bottom)); z-index: 9; pointer-events: none;
-  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px);
   -webkit-mask-image: linear-gradient(to top, #000 40%, transparent); mask-image: linear-gradient(to top, #000 40%, transparent);
 }
 /* bottom bar: one floating glass capsule, every button gets the same width */
