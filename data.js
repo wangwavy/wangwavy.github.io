@@ -110,7 +110,7 @@ window.SITE = {
     ["GitHub", "github.com/wangwavy", "https://github.com/wangwavy"],
     ["LinkedIn", "linkedin.com/in/wangwavy", "https://www.linkedin.com/in/wangwavy"],
     ["Instagram", "instagram.com/wangwavy", "https://www.instagram.com/wangwavy", "@wangwavy"],
-    ["Discord", "@wangwavy", "https://discord.com/users/699128444344205312", "wangwavy"],
+    ["Discord", "wangwavy", "https://discord.com/users/699128444344205312", "wangwavy"],
   ],
   // on the site only, never on the CV
   email: "jiabiscuit@gmail.com",
