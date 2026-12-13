@@ -1265,7 +1265,10 @@ void main() {
       const c = tc.getContext("2d"), cs = getComputedStyle(document.documentElement), v = (k) => cs.getPropertyValue(k).trim();
       const at = (n) => { const b = n.getBoundingClientRect(); return { x: E + b.left - bx.left, y: E + b.top - bx.top, w: b.width, h: b.height }; };
       c.scale(dpr, dpr);
+      // the top bar sits on the window, not the page, so its bent edge has to see the window's tint too.
+      // with just the page colour here the edge looked darker than the bar's surroundings
       c.fillStyle = v("--lens-bg"); c.fillRect(0, 0, W, H);
+      c.fillStyle = getComputedStyle(bar.parentElement).backgroundColor; c.fillRect(0, 0, W, H);
       c.beginPath(); c.roundRect ? c.roundRect(E + .5, E + .5, w - 1, h - 1, r) : c.rect(E, E, w, h);
       c.fillStyle = v("--lens-fill"); c.fill(); c.lineWidth = 1; c.strokeStyle = v("--lens-rim"); c.stroke();
       for (const d of bar.querySelectorAll(".dots i")) {

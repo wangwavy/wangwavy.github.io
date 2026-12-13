@@ -9,7 +9,7 @@
   --fill: rgb(255 255 255 / .10); --fill-on: rgb(255 255 255 / .16);
   --ink: #e6edf3; --k: #ffa657; --v: #a5d6ff; --cc: #848f9d; --dim: #9ba5b1;
   --add: #3fb950; --del: #f85149; --tint: #4493f8;
-  --win: rgb(22 27 34 / .55); --dot: rgb(240 246 252 / .11);
+  --win: rgb(22 27 34 / .4); --dot: rgb(240 246 252 / .11);
   --glass: rgb(20 24 30 / .34); --rim-hi: rgb(255 255 255 / .2); --rim-mid: rgb(255 255 255 / .09); --rim-lo: rgb(255 255 255 / .04);
   --glow: rgb(255 255 255 / .045); --sheen: rgb(255 255 255 / .05); --lift: rgb(255 255 255 / .13); --hover: rgb(255 255 255 / .09); --rim-glow: rgb(255 255 255 / .6);
   /* what the drag lens sees under it: the page, the bar's fill and the bar's edge */
@@ -24,7 +24,7 @@
   --fill: rgb(0 0 0 / .05); --fill-on: rgb(0 0 0 / .09);
   --ink: #1f2328; --k: #953800; --v: #0a3069; --cc: #656e78; --dim: #57606a;
   --add: #1a7f37; --del: #cf222e; --tint: #0969da;
-  --win: rgb(255 255 255 / .55); --dot: rgb(31 35 40 / .13);
+  --win: rgb(255 255 255 / .42); --dot: rgb(31 35 40 / .13);
   --glass: rgb(255 255 255 / .34); --rim-hi: rgb(255 255 255 / .6); --rim-mid: rgb(255 255 255 / .3); --rim-lo: rgb(0 0 0 / .05);
   --glow: rgb(255 255 255 / .28); --sheen: rgb(255 255 255 / .22); --lift: rgb(255 255 255 / .6); --hover: rgb(255 255 255 / .55); --rim-glow: rgb(255 255 255 / 1);
   --lens-bg: #f2f2f7; --lens-fill: #fdfdff; --lens-rim: rgb(0 0 0 / .1);
@@ -98,7 +98,7 @@ a:hover { color: var(--add); }
 .wlight.rim i { width: 280px; height: 280px; margin: -140px 0 0 -140px;
   background: radial-gradient(circle closest-side, var(--rim-glow), transparent 70%); }
 
-/* the main window, also glass, sitting on the dots */
+/* the main window, frosted glass sitting on the dots. see-through enough that the dots show faintly */
 .win {
   --r: 28px; position: relative;
   max-width: 1040px; margin: 0 auto; background: var(--win);
@@ -113,6 +113,9 @@ a:hover { color: var(--add); }
   border-radius: calc(var(--r) - 8px);   /* so its corners line up with the window's */
   font: 600 13px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
   color: var(--dim);
+  /* the big drop shadow is for glass floating over the page. this bar lives inside the window, so that
+     shadow just smudged the window around it and made the bar look darker than the bottom one */
+  box-shadow: inset 0 1px 2px var(--rim-mid), inset 0 -1px 2px var(--rim-lo), inset 0 0 16px var(--glow), 0 1px 3px rgb(0 0 0 / .1);
 }
 .dots { display: flex; gap: 8px; }
 .dots i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; cursor: pointer; }   /* they do things, try them */
