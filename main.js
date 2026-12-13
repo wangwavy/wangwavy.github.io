@@ -732,6 +732,8 @@
   // the refraction, glare and dark edge maths follows Charles Yin's Liquid Glass Studio
   // (github.com/iyinchao/liquid-glass-studio, MIT licence, (c) 2024 Charles Yin). I rewrote it for webgl1
   // so it runs on older phones and only draws the bits this site needs.
+  // the lifted lens shows what's under it a little smaller, like the app store's (under 1 shrinks)
+  const ZOOM = .88;
   const FX_FRAG = `precision highp float;
 uniform vec2 uRes; uniform float uDpr;
 uniform vec2 uBc, uBh; uniform float uBr;
@@ -856,7 +858,7 @@ void main() {
     // both bars share these so they always look the same: the bar's own bent edge (kept shallow so it
     // stays clear of the labels), and the drop that lifts off when you press
     const edge = (h) => { set("uBT", Math.min(h * .26, 15)); set("uBD", h * .42); };
-    const lens = (LH) => { set("uThick", LH * .3); set("uDist", LH * .42); set("uZoom", 1.12); };
+    const lens = (LH) => { set("uThick", LH * .3); set("uDist", LH * .42); set("uZoom", 1 / ZOOM); };
     return { gl, set, setTex, size, draw, light, edge, lens };
   };
   // the start of every lens picture: what's behind the bar (the page, plus the window's tint for the
@@ -930,10 +932,10 @@ void main() {
     const layout = () => {
       W = barW + 2 * M; H = barH + 2 * M;
       dpr = g.size(W, H);
-      // sized off one button (the bar is two rows on a phone): a bit taller than a row of the bar so it
-      // pokes out top and bottom like the app store's, and a bit wider than the widest button
+      // sized off one button (the bar is two rows on a phone): only just taller than a row of the bar, so
+      // like the app store's the bar still reads as the big thing and the lens barely pokes out of it
       const bh = Math.max(...boxes.map((o) => o.h)), bw = Math.max(...boxes.map((o) => o.w));
-      LH = Math.round((bh + 12) * 1.18); LW = Math.round(Math.max(LH * 1.45, bw + 22));
+      LH = Math.round(bh + 16); LW = Math.round(Math.max(LH * 1.5, bw + 22));
       g.set("uBc", M + barW / 2, M + barH / 2); g.set("uBh", barW / 2, barH / 2); g.set("uBr", R);
       g.edge(barH); g.lens(LH); g.set("uSee", drop ? 1 : 0);
       if (drop) { drop.style.width = LW + "px"; drop.style.height = LH + "px"; }
@@ -1265,13 +1267,17 @@ void main() {
     svg.append(defs); document.body.append(svg);
     // displacement map: red pushes sideways, green pushes up/down, strongest right at the rim
     const EDGE = Math.tan(Math.PI / 2 - Math.asin(1 / 1.4));   // the bend right at the rim, so the map tops out at 1
-    const lensMap = (w, h, r, bezel, inset = 0) => {
+    // zoom under 1 also shrinks the whole picture a little, like the app store's lens (needs the filter's
+    // scale to turn px into map units)
+    const lensMap = (w, h, r, bezel, inset = 0, zoom = 1, scale = 1) => {
+      const zk = (1 / zoom - 1) / scale * 255;
       const c = el("canvas"); c.width = w; c.height = h;
       const g = c.getContext("2d"), img = g.createImageData(w, h), px = img.data;
       const hx = w / 2, hy = h / 2, ix = hx - inset, iy = hy - inset;
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
         const i = (y * w + x) * 4;
-        px[i] = px[i + 1] = px[i + 2] = 128; px[i + 3] = 255;
+        const zx = 128 + (x + .5 - hx) * zk, zy = 128 + (y + .5 - hy) * zk;
+        px[i] = zx; px[i + 1] = zy; px[i + 2] = 128; px[i + 3] = 255;
         const qx = Math.abs(x + .5 - hx) - (ix - r), qy = Math.abs(y + .5 - hy) - (iy - r);
         const ox = Math.max(qx, 0), oy = Math.max(qy, 0), ol = Math.hypot(ox, oy);
         const dist = r - ol - Math.min(Math.max(qx, qy), 0);     // how far inside the rounded edge
@@ -1281,14 +1287,14 @@ void main() {
         nx *= Math.sign(x + .5 - hx) || 1; ny *= Math.sign(y + .5 - hy) || 1;
         // how much light bends at this depth, by snell's law on a rounded edge (same as the webgl lens)
         const xr = 1 - dist / bezel, ti = Math.asin(xr * xr), m = Math.tan(ti - Math.asin(Math.sin(ti) / 1.4)) / EDGE;
-        px[i] = 128 - nx * m * 127; px[i + 1] = 128 - ny * m * 127;
+        px[i] = zx - nx * m * 127; px[i + 1] = zy - ny * m * 127;   // (the pixel array clamps to 0-255 by itself)
       }
       g.putImageData(img, 0, 0);
       return c.toDataURL();
     };
     // inset: how far in from the node's edge the glass shape actually starts (the bottom bar's box is
     // bigger than the bar so the light and the lens have room to poke out)
-    const lens = (node, id, inset = 0, radius = () => radiusOf(node)) => {
+    const lens = (node, id, inset = 0, radius = () => radiusOf(node), zoom = 1) => {
       let last = "", mapKey = "", map = "";
       const build = () => {
         const w = Math.round(node.offsetWidth), h = Math.round(node.offsetHeight), ih = h - 2 * inset;
@@ -1304,7 +1310,7 @@ void main() {
         const split = (k, keep) => `<feDisplacementMap in="soft" in2="map" scale="${(scale * k).toFixed(1)}" xChannelSelector="R" yChannelSelector="G" result="d${keep}"/>
           <feColorMatrix in="d${keep}" type="matrix" values="${keep === "r" ? "1 0 0 0 0" : "0 0 0 0 0"}  ${keep === "g" ? "0 1 0 0 0" : "0 0 0 0 0"}  ${keep === "b" ? "0 0 1 0 0" : "0 0 0 0 0"}  0 0 0 1 0" result="${keep}"/>`;
         const f = svgEl("filter", { id, x: 0, y: 0, width: w, height: h, filterUnits: "userSpaceOnUse", primitiveUnits: "userSpaceOnUse", "color-interpolation-filters": "sRGB" });
-        if (mapKey !== `${w}x${h}x${r}`) { mapKey = `${w}x${h}x${r}`; map = lensMap(w, h, r, bezel, inset); }   // a theme flip only changes the flood colour, so keep the slow pixel-by-pixel map
+        if (mapKey !== `${w}x${h}x${r}`) { mapKey = `${w}x${h}x${r}`; map = lensMap(w, h, r, bezel, inset, zoom, scale); }   // a theme flip only changes the flood colour, so keep the slow pixel-by-pixel map
         f.innerHTML = `<feImage href="${map}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="map"/>
           <feFlood flood-color="${bg}" result="bg"/>
           <feMerge result="under"><feMergeNode in="bg"/><feMergeNode in="SourceGraphic"/></feMerge>
@@ -1332,7 +1338,7 @@ void main() {
     if (fx) {
       drop = el("div", "droplens"); drop.setAttribute("aria-hidden", "true"); document.body.append(drop);
       if (barW) fx.layout();
-      lens(drop, "lg-drop");
+      lens(drop, "lg-drop", 0, () => radiusOf(drop), ZOOM);
     }
   }
 
