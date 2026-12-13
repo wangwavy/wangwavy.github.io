@@ -667,9 +667,11 @@
   let barRect = null;
   // the bar grows a touch while you hold it (barS), so this works from its middle, which never moves
   let barS = 1;
+  // and it gets tugged sideways after the lens while you drag it (Bx, in screen px), so take that back out too
+  let Bx = 0, Bvx = 0;
   const local = (e) => {
     const r = barRect || chips.getBoundingClientRect();
-    return { x: barW / 2 + (e.clientX - r.left - r.width / 2) / barS, y: barH / 2 + (e.clientY - r.top - r.height / 2) / barS };
+    return { x: barW / 2 + (e.clientX - r.left - r.width / 2 - Bx) / barS, y: barH / 2 + (e.clientY - r.top - r.height / 2) / barS, cx: e.clientX };
   };
 
   const P = { x: 0, y: 0, vx: 0, vy: 0, s: 1, vs: 0, w: 0, h: 0, shown: false };
@@ -932,10 +934,10 @@ void main() {
     const layout = () => {
       W = barW + 2 * M; H = barH + 2 * M;
       dpr = g.size(W, H);
-      // sized off one button (the bar is two rows on a phone): only just taller than a row of the bar, so
-      // like the app store's the bar still reads as the big thing and the lens barely pokes out of it
+      // sized off one button (the bar is two rows on a phone): a good bit bigger than a row of the bar,
+      // so there's clear space between the bar's edge and the lens above and below, like the app store's
       const bh = Math.max(...boxes.map((o) => o.h)), bw = Math.max(...boxes.map((o) => o.w));
-      LH = Math.round(bh + 16); LW = Math.round(Math.max(LH * 1.5, bw + 22));
+      LH = Math.round(bh + 34); LW = Math.round(Math.max(LH * 1.45, bw + 34));
       g.set("uBc", M + barW / 2, M + barH / 2); g.set("uBh", barW / 2, barH / 2); g.set("uBr", R);
       g.edge(barH); g.lens(LH); g.set("uSee", drop ? 1 : 0);
       if (drop) { drop.style.width = LW + "px"; drop.style.height = LH + "px"; }
@@ -949,7 +951,7 @@ void main() {
   const spring = (pos, vel, to, k, c, dt) => { vel += (-k * (pos - to) - c * vel) * dt; return [pos + vel * dt, vel]; };
   const kick = () => { if (!raf) { last = performance.now(); raf = requestAnimationFrame(step); } };
   const swell = new Map();               // last scale I gave each label, so I only touch the ones that change
-  let thumbWH = "", thumbLift = false;  // the pill's last size and fade state, so I only touch them when they change
+  let thumbWH = "", thumbLift = false, barX = "0px";  // the pill's last size and fade state, so I only touch them when they change
 
   const paint = () => {
     const sp = Math.hypot(P.vx, P.vy), st = calm() ? 0 : Math.min(.22, sp / 4000);
@@ -961,8 +963,9 @@ void main() {
     thumb.classList.toggle("on", P.shown);
     sqx = sx / P.s; sqy = sy / P.s;
     // holding the lens swells the whole bar a little, smoothly, riding the same spring as the lift
-    const bs = 1 + .02 * clamp(Lm, 0, 1.2);
+    const bs = 1 + .02 * clamp(Lm, 0, 1.2), bx = Math.abs(Bx) < .05 ? "0px" : Bx.toFixed(2) + "px";
     if (Math.abs(bs - barS) > .0005 || (bs === 1 && barS !== 1)) { barS = bs; document.documentElement.style.setProperty("--bar-s", bs.toFixed(4)); }
+    if (barX !== bx) { barX = bx; document.documentElement.style.setProperty("--bar-x", bx); }
     // with webgl the lens takes over from the plain pill as it lifts. the pill's css fade is switched off
     // meanwhile, or it lags a frame behind the lens and the two outlines overlap
     if (fx) {
@@ -1017,6 +1020,10 @@ void main() {
       }
     }
     [P.s, P.vs] = spring(P.s, P.vs, sTo, 500, 30, dt);
+    // the whole bar leans after the lens, more the further you drag, but it never goes more than 10px.
+    // pull past the first or last button and that's all you get, the bar stretching out after you
+    const bTo = mode === "drag" && finger && press ? 10 * Math.tanh((finger.cx - press.cx0) / 160) : 0;
+    [Bx, Bvx] = spring(Bx, Bvx, bTo, 260, 22, dt);
     const lTo = fx && (mode === "press" || mode === "drag" || mode === "coast") ? 1 : 0;
     [Lm, Lv] = spring(Lm, Lv, lTo, 420, 30, dt); if (Lm < 0) Lm = Lv = 0;
     paint(); fx?.draw();
@@ -1025,11 +1032,11 @@ void main() {
     const settled = (mode === "rest" || mode === "press")
       && (!o || (Math.abs(o.x - P.x) < .3 && Math.abs(o.y - P.y) < .3 && Math.abs(P.vx) < 5 && Math.abs(P.vy) < 5))
       && Math.abs(P.s - sTo) < .002 && Math.abs(P.vs) < .01 && Math.abs(Lm - lTo) < .002 && Math.abs(Lv) < .01
-;
+      && Math.abs(Bx - bTo) < .05 && Math.abs(Bvx) < .5;
     if (!settled) { raf = requestAnimationFrame(step); return; }
     raf = 0;
     if (o) { P.x = o.x; P.y = o.y; P.vx = P.vy = 0; }
-    P.s = sTo; P.vs = 0; Lm = lTo; Lv = 0; paint(); fx?.draw();
+    P.s = sTo; P.vs = 0; Lm = lTo; Lv = 0; Bx = bTo; Bvx = 0; paint(); fx?.draw();
   }
 
   // puts the glass on a button: glides there if it's already showing, otherwise just appears
@@ -1059,7 +1066,7 @@ void main() {
     const p = local(e), b = nearest(p.x, p.y);
     if (!b) return;
     chips.setPointerCapture?.(e.pointerId);
-    press = { id: e.pointerId, x0: p.x, y0: p.y, moved: false, hist: [{ ...p, t: performance.now() }] };
+    press = { id: e.pointerId, x0: p.x, y0: p.y, cx0: e.clientX, moved: false, hist: [{ ...p, t: performance.now() }] };
     if (calm() || isClear(b)) return;        // pressing clear leaves the glass alone
     // a press glides it gently to that button and swells it a bit; dragging takes over once you move
     onLand = null;

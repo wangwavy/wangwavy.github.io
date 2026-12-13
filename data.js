@@ -32,7 +32,7 @@ window.SITE = {
     ["Languages.Real", "English, Chinese"],
     null,
     ["Hobbies.Software", "Game Development"],
-    ["Hobbies.Hardware", "Building Computers"],
+    ["Hobbies.Hardware", "PC Building"],
     ["Hobbies.Personal", "Gym, Muay Thai, Music Production"],
     null,
     "Contact",
@@ -101,7 +101,7 @@ window.SITE = {
   hobbies: [
     ["Software", "Game development"],
     ["Hacking", "Game reverse engineering & porting"],
-    ["Hardware", "Building computers"],
+    ["Hardware", "PC building"],
     ["Personal", "Gym, Muay Thai, music production"],
   ],
 

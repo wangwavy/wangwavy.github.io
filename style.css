@@ -198,7 +198,7 @@ a:hover { color: var(--add); }
 }
 /* bottom bar: one floating glass capsule, every button gets the same width */
 .chips {
-  position: fixed; z-index: 10; left: 50%; transform: translateX(-50%) scale(var(--bar-s, 1));   /* --bar-s: it swells a touch while you hold the lens */
+  position: fixed; z-index: 10; left: 50%; transform: translateX(calc(-50% + var(--bar-x, 0px))) scale(var(--bar-s, 1));   /* --bar-s: it swells a touch while you hold the lens, --bar-x: it leans after the lens as you drag */
   bottom: var(--bar-bottom); width: var(--bar-w);
   display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 2px;
   padding: 6px; border-radius: 32px;
@@ -229,7 +229,7 @@ a:hover { color: var(--add); }
 /* the bar's glass is drawn behind the buttons as one shape (main.js shapes it), in a box a bit bigger
    than the bar so its shadow, rim light and the lifted lens have room to poke out */
 .barglass, .glassfx {
-  position: fixed; z-index: 10; pointer-events: none; left: 50%; transform: translateX(-50%) scale(var(--bar-s, 1));
+  position: fixed; z-index: 10; pointer-events: none; left: 50%; transform: translateX(calc(-50% + var(--bar-x, 0px))) scale(var(--bar-s, 1));
   bottom: calc(var(--bar-bottom) - var(--bar-m));
   width: calc(var(--bar-w) + 2 * var(--bar-m)); height: calc(var(--bar-h, 56px) + 2 * var(--bar-m));
 }
