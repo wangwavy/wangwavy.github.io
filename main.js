@@ -995,7 +995,7 @@ void main() {
     thumb.classList.toggle("on", P.shown);
     sqx = sx / P.s; sqy = sy / P.s;
     // holding the lens swells the whole bar a little, smoothly, riding the same spring as the lift
-    const bs = 1 + .04 * clamp(Lm, 0, 1.2);
+    const bs = 1 + .02 * clamp(Lm, 0, 1.2);
     if (Math.abs(bs - barS) > .0005 || (bs === 1 && barS !== 1)) { barS = bs; document.documentElement.style.setProperty("--bar-s", bs.toFixed(4)); }
     // with webgl the lens takes over from the plain pill as it lifts. the pill's css fade is switched off
     // meanwhile, or it lags a frame behind the lens and the two outlines overlap
