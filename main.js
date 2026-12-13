@@ -343,10 +343,14 @@
   const noRepeat = () => { let last; return (a) => (last = pick(a.length > 1 ? a.filter((m) => m !== last) : a)); };
   const mutterLine = noRepeat(), ouchLine = noRepeat();
   const rand = (lo, hi) => lo + Math.random() * (hi - lo);
-  let asideT = 0, awayT = 0;
-  const call = (msg) => { gone = msg; paintWhere(); };
+  let asideT = 0, awayT = 0, quietTill = 0;
+  // coming back from the tab nagging you counts as something said too, so an idle line doesn't greet you straight away
+  const call = (msg) => { if (gone && !msg) quietTill = performance.now() + 10000; gone = msg; paintWhere(); };
+  // anything said in the title bar (a poke, an easter egg) keeps the idle lines quiet for 10s after it's gone,
+  // so one never lands straight on top of or right after another
   const say = (msg, ms) => {
     clearTimeout(asideT); aside = msg; paintWhere();
+    quietTill = performance.now() + (ms || 0) + 10000;
     if (ms) asideT = setTimeout(() => { aside = ""; paintWhere(); }, ms);
   };
   const AWAY = ["come back, i'm still here", "psst, over here", "don't leave me in the background", "i'll wait",
@@ -381,10 +385,12 @@
   if (document.hidden) away({ type: "visibilitychange" });   // opened in a background tab, so it's already away
   // once you're root you've found the secrets, so it stops hinting at them
   const HINTS = ["try the konami code", "there are hidden commands btw"];
-  const mutter = () => setTimeout(() => {
-    if (!document.hidden && !gone && !aside) say(mutterLine(who === "root" ? MUTTER.filter((m) => !HINTS.includes(m)) : MUTTER), 4500);
+  // if something else is talking or you just poked me, it tries again a bit later instead of waiting a whole round
+  const mutter = (ms = rand(35000, 95000)) => setTimeout(() => {
+    if (document.hidden || gone || aside || performance.now() < quietTill) return mutter(rand(8000, 15000));
+    say(mutterLine(who === "root" ? MUTTER.filter((m) => !HINTS.includes(m)) : MUTTER), 4500);
     mutter();
-  }, rand(35000, 95000));
+  }, ms);
   mutter();
   // poke my portrait
   // only counts if you actually hit a character, not the blank space around my head. the browser tells me
