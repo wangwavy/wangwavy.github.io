@@ -1206,17 +1206,22 @@ void main() {
       let last = "";
       const build = () => {
         const w = Math.round(node.offsetWidth), h = Math.round(node.offsetHeight), ih = h - 2 * inset;
-        const r = Math.min(radius(), ih / 2, w / 2 - inset);
-        if (!w || ih <= 0 || last === `${w}x${h}x${r}`) return;
-        last = `${w}x${h}x${r}`;
+        const r = Math.min(radius(), ih / 2, w / 2 - inset), bg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
+        if (!w || ih <= 0 || last === `${w}x${h}x${r}${bg}`) return;
+        last = `${w}x${h}x${r}${bg}`;
         const bezel = Math.min(16, ih / 2), scale = Math.min(26, ih * .55);
+        // the top bar sits inside the window, and chrome only hands it what's in the window, which is
+        // see-through. the colour split below adds the three layers' alpha together, so anything see-through
+        // came out as solid grey (really dark in light mode). laying the page colour under it first keeps it opaque
         // real glass splits colours a little where it bends light, so red, green and blue each get
         // pushed a slightly different amount. that's the faint rainbow fringe right at the rim
         const split = (k, keep) => `<feDisplacementMap in="soft" in2="map" scale="${(scale * k).toFixed(1)}" xChannelSelector="R" yChannelSelector="G" result="d${keep}"/>
           <feColorMatrix in="d${keep}" type="matrix" values="${keep === "r" ? "1 0 0 0 0" : "0 0 0 0 0"}  ${keep === "g" ? "0 1 0 0 0" : "0 0 0 0 0"}  ${keep === "b" ? "0 0 1 0 0" : "0 0 0 0 0"}  0 0 0 1 0" result="${keep}"/>`;
         const f = svgEl("filter", { id, x: 0, y: 0, width: w, height: h, filterUnits: "userSpaceOnUse", primitiveUnits: "userSpaceOnUse", "color-interpolation-filters": "sRGB" });
         f.innerHTML = `<feImage href="${lensMap(w, h, r, bezel, inset)}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="map"/>
-          <feGaussianBlur in="SourceGraphic" stdDeviation=".6" edgeMode="duplicate" result="soft"/>
+          <feFlood flood-color="${bg}" result="bg"/>
+          <feMerge result="under"><feMergeNode in="bg"/><feMergeNode in="SourceGraphic"/></feMerge>
+          <feGaussianBlur in="under" stdDeviation=".6" edgeMode="duplicate" result="soft"/>
           ${split(1.14, "r")}${split(1, "g")}${split(.86, "b")}
           <feComposite in="r" in2="g" operator="arithmetic" k2="1" k3="1" result="rg"/>
           <feComposite in="rg" in2="b" operator="arithmetic" k2="1" k3="1"/>`;
@@ -1230,6 +1235,7 @@ void main() {
       // waits till you stop resizing, and the glass keeps the last one meanwhile
       let wait = 0;
       new ResizeObserver(() => { clearTimeout(wait); wait = setTimeout(build, 150); }).observe(node);
+      onTheme.push(build);
     };
     lens($(".bar"), "lg-bar");
     lens(shell, "lg-chips", M, () => R);
