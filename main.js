@@ -663,7 +663,7 @@
     for (const o of boxes) { const d = Math.hypot((o.x - x) / o.w, (o.y - y) / o.h); if (d < bd) { bd = d; best = o.b; } }
     return best;
   };
-  // measured once per press, because the bar itself stretches mid-drag and would move under the finger
+  // measured once per press, because the bar swells mid-hold and would move under the finger
   let barRect = null;
   // the bar grows a touch while you hold it (barS), so this works from its middle, which never moves
   let barS = 1;
@@ -677,18 +677,12 @@
   let mode = "rest";                         // rest | press | drag | coast | land
   let current = null, goal = null, finger = null, onLand = null, raf = 0, last = 0;
   const isClear = (b) => b?.dataset.cmd === "clear";
-  // pull the glass past an edge and that bit of the bar stretches out after it, like a drop of
-  // liquid glass being pulled. the bar is drawn as one shape (fill, rim and shadow all follow the
-  // same outline), so the stretch is part of the bar and not a second piece stuck on top of it.
-  // B is how far, and which way, the stretch goes (px). C is the spot on the edge it pulls from.
-  const B = { x: 0, vx: 0, y: 0, vy: 0 }, C = { x: 0, y: 0 };
-  const over = (v, lo, hi) => v < lo ? v - lo : v > hi ? v - hi : 0;
-  const give = (o, max) => Math.sign(o) * max * (1 - Math.exp(-Math.abs(o) / (max * 2)));   // eases toward max, never past it
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const SVGNS = "http://www.w3.org/2000/svg";
   const svgEl = (tag, attrs = {}) => { const n = document.createElementNS(SVGNS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); return n; };
   const radiusOf = (node) => parseFloat(getComputedStyle(node).borderTopLeftRadius) || 0;
-  // the glass lives in a box a bit bigger than the bar (M px each side) so the stretch has room to go.
+  // the glass lives in a box a bit bigger than the bar (M px each side), so its shadow, rim light and the
+  // lifted lens have room to poke out.
   // the css owns the number (--bar-m) so the two can't drift apart
   const M = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--bar-m")) || 40;
   const glassBox = el("div", "barglass"), shell = el("div", "shell glass");
@@ -707,27 +701,16 @@
   glassBox.append(shadow, shell, rim);
   chips.before(glassBox);
   const shadowPaths = [...shadow.querySelectorAll("path")], rimPaths = [...rim.querySelectorAll("path")];
-  // the bar's outline as a ring of points, measured once per resize. straight edges get a point every
-  // 6px so a bump anywhere along them stays smooth
-  let ring = [], restD = "", R = 0, SIG = 40, shapeOn = false, fx = null;
+  // the bar's outline (one rounded shape that the fill, rim and shadow all follow), redone per resize
+  let R = 0, fx = null;
   const outline = () => {
     const W = barW, H = barH;
     R = Math.min(radiusOf(chips) || H / 2, H / 2, W / 2);
-    SIG = Math.max(R * 1.6, 40);
-    const pts = [];
-    const edge = (x0, y0, x1, y1) => { const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 6)); for (let i = 0; i < n; i++) pts.push([x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n]); };
-    const arc = (cx, cy, a0) => { for (let i = 0; i < 16; i++) { const a = a0 + Math.PI / 2 * i / 16; pts.push([cx + R * Math.cos(a), cy + R * Math.sin(a)]); } };
-    edge(R, 0, W - R, 0); arc(W - R, R, -Math.PI / 2); edge(W, R, W, H - R); arc(W - R, H - R, 0);
-    edge(W - R, H, R, H); arc(R, H - R, Math.PI / 2); edge(0, H - R, 0, R); arc(R, R, Math.PI);
-    ring = pts;
     const a = (x, y) => `A${R},${R} 0 0 1 ${M + x},${M + y}`;
-    restD = `M${M + R},${M} H${M + W - R} ${a(W, R)} V${M + H - R} ${a(W - R, H)} H${M + R} ${a(0, H - R)} V${M + R} ${a(R, 0)} Z`;
+    setShape(`M${M + R},${M} H${M + W - R} ${a(W, R)} V${M + H - R} ${a(W - R, H)} H${M + R} ${a(0, H - R)} V${M + R} ${a(R, 0)} Z`);
     document.documentElement.style.setProperty("--bar-h", H + "px");   // both bar boxes size off this
-    shapeOn = true; paintShape();
     fx?.layout();
   };
-  // nearest point on the edge, for working out where a pull grabs the bar
-  const grab = (x, y) => { let best = ring[0], bd = Infinity; for (const p of ring) { const d = (p[0] - x) ** 2 + (p[1] - y) ** 2; if (d < bd) { bd = d; best = p; } } C.x = best[0]; C.y = best[1]; };
   const setShape = (d) => {
     const cp = `path("${d}")`;
     shell.style.clipPath = cp;
@@ -736,17 +719,6 @@
     if (fx) return;
     rim.style.clipPath = cp;                 // the rim is clipped too, so only its inner half shows
     for (const p of rimPaths) p.setAttribute("d", d);
-  };
-  const paintShape = () => {
-    if (!ring.length) return;
-    if (Math.hypot(B.x, B.y) < .3) { if (shapeOn) { shapeOn = false; setShape(restD); } return; }
-    shapeOn = true;
-    // every point near the grab spot gets pulled the same way, less and less the further away it is
-    const s2 = SIG * SIG;
-    setShape("M" + ring.map(([x, y]) => {
-      const w = Math.exp(-((x - C.x) ** 2 + (y - C.y) ** 2) / s2);
-      return (M + x + B.x * w).toFixed(1) + "," + (M + y + B.y * w).toFixed(1);
-    }).join("L") + "Z");
   };
   // ---------- liquid glass light (webgl) ----------
   // the light on the glass is drawn with webgl, so it works on phones too (safari can't run svg
@@ -763,19 +735,12 @@
   const FX_FRAG = `precision highp float;
 uniform vec2 uRes; uniform float uDpr;
 uniform vec2 uBc, uBh; uniform float uBr;
-uniform vec2 uWB, uWC; uniform float uWS;
 uniform float uLa; uniform vec2 uLc, uLh; uniform float uZoom, uThick, uDist;
 uniform sampler2D uTex; uniform vec2 uTexSize;
 uniform vec2 uLight; uniform float uShine, uGlare, uDark, uShadow;
 uniform float uBT, uBD, uBA, uSee;
 float rr(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
-vec2 unwarp(vec2 p) {
-  if (uWS <= 0.0) return p;
-  float s2 = uWS * uWS; vec2 x = p;
-  for (int i = 0; i < 3; i++) { vec2 d = x - uWC; x = p - uWB * exp(-dot(d, d) / s2); }
-  return x;
-}
-float barD(vec2 p) { return rr(unwarp(p) - uBc, uBh, uBr); }
+float barD(vec2 p) { return rr(p - uBc, uBh, uBr); }
 float lensD(vec2 p) { return rr(p - uLc, uLh, uLh.y); }
 vec2 barN(vec2 p) { vec2 e = vec2(0.5, 0.0); return normalize(vec2(barD(p + e) - barD(p - e), barD(p + e.yx) - barD(p - e.yx)) + 1e-6); }
 vec2 lensN(vec2 p) { vec2 e = vec2(0.5, 0.0); return normalize(vec2(lensD(p + e) - lensD(p - e), lensD(p + e.yx) - lensD(p - e.yx)) + 1e-6); }
@@ -917,7 +882,7 @@ void main() {
     fxBox.setAttribute("aria-hidden", "true"); fxBox.append(cv);
     const g = glassGL(cv, () => {
       fx = null; fxBox.remove(); document.documentElement.classList.remove("fx-chips"); drop?.remove(); drop = null;
-      thumb.style.opacity = thumb.style.transition = ""; shapeOn = true; paintShape();
+      thumb.style.opacity = thumb.style.transition = "";
     });
     if (!g) return null;
     chips.after(fxBox);
@@ -937,18 +902,17 @@ void main() {
       for (const o of boxes) c.fillText(o.b.textContent, M + o.x, M + o.y + .5);
       g.setTex(tc); g.set("uTexSize", W, H);
     };
-    // the bar's light only changes when the bar stretches or the lens moves, so most frames (like the
+    // the bar's light only changes when the bar resizes or the lens moves, so most frames (like the
     // highlight just gliding between buttons) skip the redraw. force is for a new size or theme
     let drawn = "";
     const draw = (force) => {
       if (!barW) return;
-      const on = Math.hypot(B.x, B.y) >= .3, la = P.shown ? clamp(Lm * 2.5, 0, 1) : 0;
-      const key = on ? [B.x, B.y, C.x, C.y] : [0];
+      const la = P.shown ? clamp(Lm * 2.5, 0, 1) : 0;
+      const key = [0];
       if (la > 0) key.push(la, Lm, P.x, P.y, P.w, P.h, P.s, sqx, sqy);
       const k = key.map((n) => n.toFixed(2)).join();
       if (!force && k === drawn) return;
       drawn = k;
-      g.set("uWB", B.x, B.y); g.set("uWC", M + C.x, M + C.y); g.set("uWS", on ? SIG : 0);
       g.set("uLa", la);
       if (la > 0) {
         // grows out of the resting pill into the full lens, and keeps the little squash while it moves
@@ -1016,21 +980,14 @@ void main() {
 
   function step(now) {
     const dt = Math.min(.032, (now - last) / 1000); last = now;
-    let sTo = 1, bx = 0, by = 0;           // bx/by: how far the bar should stretch this frame
+    let sTo = 1;
     if (mode === "drag" && finger) {
       // stays right under the finger, with just enough lag to feel like it has some weight
       // like the app store's tab bar it only slides sideways. it doesn't follow you up or down, it just
       // hops to whichever row you're nearest (the bar is two rows on a phone)
       const L = limits(LIFT), o = box(nearest(P.x, P.y)), row = box(nearest(finger.x, finger.y)).y;
-      // how far the finger is past where the glass can go sideways, past the first or last button
-      const ox = over(finger.x, L.lx, L.hx), oy = 0, ol = Math.abs(ox);
-      if (ol > 0) {
-        const m = give(ol, 16 + 8 * Math.abs(ox) / ol);   // a bit more give sideways than up or down
-        bx = ox / ol * m; by = oy / ol * m;
-        grab(finger.x + ox / ol * R, finger.y + oy / ol * R);
-      }
-      // the glass can go as far as the bar has stretched, so it always stays inside it
-      [P.x, P.vx] = spring(P.x, P.vx, clamp(finger.x, L.lx + Math.min(0, B.x), L.hx + Math.max(0, B.x)), 900, 45, dt);
+      // it stops at the first and last buttons, the bar keeps its shape
+      [P.x, P.vx] = spring(P.x, P.vx, clamp(finger.x, L.lx, L.hx), 900, 45, dt);
       [P.y, P.vy] = spring(P.y, P.vy, row, 600, 40, dt);
       P.w += (o.w - P.w) * .3; P.h += (o.h - P.h) * .3;
       sTo = LIFT;
@@ -1039,9 +996,8 @@ void main() {
       P.vx *= Math.pow(.04, dt); P.vy *= Math.pow(.04, dt);   // keeps 4% of its speed after a second
       P.x += P.vx * dt; P.y += P.vy * dt;
       const L = limits(LIFT);
-      // hitting an end gives the bar a little knock too
-      if (P.x < L.lx) { C.x = 0; C.y = barH / 2; B.vx -= Math.min(400, Math.abs(P.vx) * .25); P.x = L.lx; P.vx = Math.abs(P.vx) * .55; }
-      else if (P.x > L.hx) { C.x = barW; C.y = barH / 2; B.vx += Math.min(400, Math.abs(P.vx) * .25); P.x = L.hx; P.vx = -Math.abs(P.vx) * .55; }
+      if (P.x < L.lx) { P.x = L.lx; P.vx = Math.abs(P.vx) * .55; }
+      else if (P.x > L.hx) { P.x = L.hx; P.vx = -Math.abs(P.vx) * .55; }
       if (P.y < L.ly) { P.y = L.ly; P.vy = Math.abs(P.vy) * .55; } else if (P.y > L.hy) { P.y = L.hy; P.vy = -Math.abs(P.vy) * .55; }
       sTo = LIFT;
       if (Math.hypot(P.vx, P.vy) < 260) { goal = nearest(P.x, P.y); mode = "land"; }
@@ -1061,24 +1017,17 @@ void main() {
     [P.s, P.vs] = spring(P.s, P.vs, sTo, 500, 30, dt);
     const lTo = fx && (mode === "press" || mode === "drag" || mode === "coast") ? 1 : 0;
     [Lm, Lv] = spring(Lm, Lv, lTo, 420, 30, dt); if (Lm < 0) Lm = Lv = 0;
-    if (calm()) bx = by = 0;
-    // springs back with a little wobble, but never swings through to bulge out the opposite side
-    const sx = Math.sign(B.x), sy = Math.sign(B.y);
-    [B.x, B.vx] = spring(B.x, B.vx, bx, 520, 26, dt);
-    [B.y, B.vy] = spring(B.y, B.vy, by, 520, 26, dt);
-    if (sx && Math.sign(B.x) === -sx) B.x = B.vx = 0;
-    if (sy && Math.sign(B.y) === -sy) B.y = B.vy = 0;
-    paint(); paintShape(); fx?.draw();
+    paint(); fx?.draw();
     // stop the loop once it's settled (also while a finger is just resting on a button)
     const o = goal && box(goal);
     const settled = (mode === "rest" || mode === "press")
       && (!o || (Math.abs(o.x - P.x) < .3 && Math.abs(o.y - P.y) < .3 && Math.abs(P.vx) < 5 && Math.abs(P.vy) < 5))
       && Math.abs(P.s - sTo) < .002 && Math.abs(P.vs) < .01 && Math.abs(Lm - lTo) < .002 && Math.abs(Lv) < .01
-      && Math.abs(B.x) + Math.abs(B.y) < .05 && Math.abs(B.vx) + Math.abs(B.vy) < 1;
+;
     if (!settled) { raf = requestAnimationFrame(step); return; }
     raf = 0;
     if (o) { P.x = o.x; P.y = o.y; P.vx = P.vy = 0; }
-    P.s = sTo; P.vs = 0; Lm = lTo; Lv = 0; B.x = B.y = B.vx = B.vy = 0; paint(); paintShape(); fx?.draw();
+    P.s = sTo; P.vs = 0; Lm = lTo; Lv = 0; paint(); fx?.draw();
   }
 
   // puts the glass on a button: glides there if it's already showing, otherwise just appears
@@ -1338,7 +1287,7 @@ void main() {
       return c.toDataURL();
     };
     // inset: how far in from the node's edge the glass shape actually starts (the bottom bar's box is
-    // bigger than the bar so it has room to stretch)
+    // bigger than the bar so the light and the lens have room to poke out)
     const lens = (node, id, inset = 0, radius = () => radiusOf(node)) => {
       let last = "", mapKey = "", map = "";
       const build = () => {
