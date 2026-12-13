@@ -877,8 +877,24 @@ void main() {
     };
     // if the gpu drops the canvas (rare, low memory on phones), quietly go back to the plain glass
     canvas.addEventListener("webglcontextlost", () => { canvas.remove(); lost?.(); }, { once: true });
-    return { gl, set, setTex, size, draw, light };
+    // both bars share these so they always look the same: the bar's own bent edge (kept shallow so it
+    // stays clear of the labels), and the drop that lifts off when you press
+    const edge = (h) => { set("uBT", Math.min(h * .26, 15)); set("uBD", h * .42); };
+    const lens = (LH) => { set("uThick", LH * .3); set("uDist", LH * .42); set("uZoom", 1.12); };
+    return { gl, set, setTex, size, draw, light, edge, lens };
   };
+  // the start of every lens picture: what's behind the bar (the page, plus the window's tint for the
+  // top bar), then the bar's own fill and edge. each bar draws its labels on top
+  const lensBase = (c, W, H, x, y, w, h, r, under) => {
+    const cs = getComputedStyle(document.documentElement), v = (k) => cs.getPropertyValue(k).trim();
+    c.fillStyle = v("--lens-bg"); c.fillRect(0, 0, W, H);
+    if (under) { c.fillStyle = under; c.fillRect(0, 0, W, H); }
+    c.beginPath(); c.roundRect ? c.roundRect(x + .5, y + .5, w - 1, h - 1, r) : c.rect(x, y, w, h);
+    c.fillStyle = v("--lens-fill"); c.fill(); c.lineWidth = 1; c.strokeStyle = v("--lens-rim"); c.stroke();
+    return v;
+  };
+  // only reallocate a canvas when its size actually changes (setting width/height always does)
+  const fit = (cv, W, H) => { if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; } };
 
   // the bottom bar's light and the drag lens share one canvas, sat just above the buttons.
   // Lm is how far the highlight has lifted into a lens (0 resting, 1 fully lifted)
@@ -900,13 +916,10 @@ void main() {
     let LW = 0, LH = 0, dpr = 1, W = 0, H = 0;
     const texture = () => {
       if (!barW) return;
-      tc.width = Math.round(W * dpr); tc.height = Math.round(H * dpr);
-      const c = tc.getContext("2d"), cs = getComputedStyle(document.documentElement), v = (k) => cs.getPropertyValue(k).trim();
-      c.scale(dpr, dpr);
-      c.fillStyle = v("--lens-bg"); c.fillRect(0, 0, W, H);
-      c.beginPath(); c.roundRect ? c.roundRect(M + .5, M + .5, barW - 1, barH - 1, R) : c.rect(M, M, barW, barH);
-      c.fillStyle = v("--lens-fill"); c.fill();
-      c.lineWidth = 1; c.strokeStyle = v("--lens-rim"); c.stroke();
+      fit(tc, Math.round(W * dpr), Math.round(H * dpr));
+      const c = tc.getContext("2d");
+      c.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const v = lensBase(c, W, H, M, M, barW, barH, R);
       const bs = getComputedStyle(BTNS[0]);
       c.font = `700 ${bs.fontSize} ${bs.fontFamily}`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = v("--tint");
       for (const o of boxes) c.fillText(o.b.textContent, M + o.x, M + o.y + .5);
@@ -940,8 +953,7 @@ void main() {
       const bh = Math.max(...boxes.map((o) => o.h)), bw = Math.max(...boxes.map((o) => o.w));
       LH = Math.round((bh + 12) * 1.18); LW = Math.round(Math.max(LH * 1.45, bw + 22));
       g.set("uBc", M + barW / 2, M + barH / 2); g.set("uBh", barW / 2, barH / 2); g.set("uBr", R);
-      g.set("uBT", Math.min(barH * .26, 15)); g.set("uBD", barH * .42);   // the bar's own bent edge, kept shallow so it stays clear of the labels
-      g.set("uThick", LH * .3); g.set("uDist", LH * .42); g.set("uZoom", 1.12);
+      g.edge(barH); g.lens(LH);
       g.light(); texture(); draw(true);
     };
     return { layout, draw, texture, light: g.light };
@@ -1187,8 +1199,8 @@ void main() {
   // the grey dots get drawn on a canvas instead of css, so the ones near your mouse swell a little, light
   // up and lean away from it. kept cheap: the plain grid is drawn once into a spare canvas, and each frame
   // only copies back the small patch around the mouse and redraws the hundred-ish dots in it, all in a
-  // few batched paths. it only reacts outside the window (the window covers the dots anyway), only to a
-  // mouse (so it never fights touch scrolling), and nothing runs while the mouse sits still
+  // few batched paths. it only reacts to a mouse (so it never fights touch scrolling), and nothing runs
+  // while the mouse sits still
   (() => {
     if (calm() || !prefers("(hover: hover) and (pointer: fine)")) return;   // phones and reduced motion keep the css dots
     const cv = el("canvas", "bgdots"), c = cv.getContext("2d"), sc = el("canvas"), s2 = sc.getContext("2d");
@@ -1199,7 +1211,8 @@ void main() {
     const P = { x: 0, y: 0, tx: 0, ty: 0, a: 0, ta: 0 };   // eased mouse, where it's heading, how lit up it is
     const dot = (p, x, y, r) => { p.moveTo(x + r, y); p.arc(x, y, r, 0, 7); };
     const full = () => {
-      vw = innerWidth; vh = innerHeight; dpr = Math.min(2, devicePixelRatio || 1);
+      // the canvas's own size, not the window's: a scrollbar would squash a window-sized grid sideways
+      vw = cv.clientWidth || innerWidth; vh = cv.clientHeight || innerHeight; dpr = Math.min(2, devicePixelRatio || 1);
       for (const k of [cv, sc]) { k.width = Math.round(vw * dpr); k.height = Math.round(vh * dpr); }
       const cs = getComputedStyle(root); hi = cs.getPropertyValue("--dot-hi").trim();
       // the plain grid, drawn once as one path
@@ -1207,30 +1220,33 @@ void main() {
       const p = new Path2D();
       for (let y = G / 2; y < vh + G; y += G) for (let x = G / 2; x < vw + G; x += G) dot(p, x, y, 1.3);
       s2.fill(p);
-      c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, cv.width, cv.height); c.drawImage(sc, 0, 0);
+      c.drawImage(sc, 0, 0);   // resizing already wiped both canvases
       c.setTransform(dpr, 0, 0, dpr, 0, 0); c.fillStyle = s2.fillStyle;
       lit = null; if (P.a > 0) kick();
     };
     // puts the plain grid back in a box, then redraws the dots near the mouse swollen, pushed and tinted
     const paint = (x0, y0, x1, y1) => {
-      x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0)); x1 = Math.min(vw, Math.ceil(x1)); y1 = Math.min(vh, Math.ceil(y1));
+      // snapped to real pixels, so at 125% or 150% scaling the patch doesn't leave faint seams
+      const snap = (v, f) => f(v * dpr) / dpr;
+      x0 = Math.max(0, snap(x0, Math.floor)); y0 = Math.max(0, snap(y0, Math.floor)); x1 = Math.min(vw, snap(x1, Math.ceil)); y1 = Math.min(vh, snap(y1, Math.ceil));
       if (x1 <= x0 || y1 <= y0) return;
       const w = x1 - x0, h = y1 - y0;
       c.clearRect(x0, y0, w, h); c.drawImage(sc, x0 * dpr, y0 * dpr, w * dpr, h * dpr, x0, y0, w, h);
       if (P.a <= 0) return;
-      const base = new Path2D(), tint = [new Path2D(), new Path2D(), new Path2D()];
+      const gone = new Path2D(), base = new Path2D(), tint = [new Path2D(), new Path2D(), new Path2D()];
       let any = false;
       for (let gy = Math.ceil((P.y - R - G / 2) / G) * G + G / 2; gy < P.y + R; gy += G) {
         for (let gx = Math.ceil((P.x - R - G / 2) / G) * G + G / 2; gx < P.x + R; gx += G) {
           const dx = gx - P.x, dy = gy - P.y, d = Math.hypot(dx, dy) || 1;
           if (d >= R) continue;
           const k = (1 - d / R) ** 2 * P.a, x = gx + dx / d * k * 4, y = gy + dy / d * k * 4, r = 1.3 * (1 + .45 * k);
-          c.clearRect(gx - 2.5, gy - 2.5, 5, 5);     // rub out the plain dot underneath before drawing the moved one
-          dot(base, x, y, r); any = true;
+          dot(gone, gx, gy, 2.2); dot(base, x, y, r); any = true;
           if (k > .08) dot(tint[Math.min(2, k * 3 | 0)], x, y, r);
         }
       }
       if (!any) return;
+      // rub out the plain dots underneath in one go, then draw the moved ones
+      c.globalCompositeOperation = "destination-out"; c.fill(gone); c.globalCompositeOperation = "source-over";
       c.fill(base);
       c.save(); c.fillStyle = hi;
       tint.forEach((p, i) => { c.globalAlpha = (i + 1) / 3; c.fill(p); });
@@ -1251,15 +1267,18 @@ void main() {
     const off = () => { if (P.ta) { P.ta = 0; kick(); } };
     addEventListener("pointermove", (e) => {
       if (e.pointerType && e.pointerType !== "mouse") return;
-      if (e.target.closest?.("#win")) return off();
       if (P.a < .02) { P.x = e.clientX; P.y = e.clientY; }   // coming back in: start where the mouse is, don't slide over
       P.tx = e.clientX; P.ty = e.clientY; P.ta = 1; kick();
     }, { passive: true });
-    root.addEventListener("pointerleave", off);
+    // the mouse left the page (or went into an embedded frame, which eats its moves)
+    addEventListener("pointerout", (e) => { if (!e.relatedTarget || e.relatedTarget.tagName === "IFRAME") off(); });
     addEventListener("blur", off);
     full();
-    addEventListener("resize", afterFrame(full));
-    new MutationObserver(full).observe(root, { attributes: true, attributeFilter: ["data-theme"] });   // new colours on a theme flip
+    // redrawing the whole grid isn't free, so wait till a resize settles (the old grid just stretches for a moment)
+    let rt = 0;
+    const later = () => { clearTimeout(rt); rt = setTimeout(full, 150); };
+    if (window.ResizeObserver) new ResizeObserver(later).observe(cv); else addEventListener("resize", later);
+    onTheme.push(full);   // new colours on a theme flip
   })();
 
   // ---------- liquid glass lensing ----------
@@ -1296,7 +1315,7 @@ void main() {
     // inset: how far in from the node's edge the glass shape actually starts (the bottom bar's box is
     // bigger than the bar so it has room to stretch)
     const lens = (node, id, inset = 0, radius = () => radiusOf(node)) => {
-      let last = "";
+      let last = "", mapKey = "", map = "";
       const build = () => {
         const w = Math.round(node.offsetWidth), h = Math.round(node.offsetHeight), ih = h - 2 * inset;
         const r = Math.min(radius(), ih / 2, w / 2 - inset), bg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
@@ -1311,7 +1330,8 @@ void main() {
         const split = (k, keep) => `<feDisplacementMap in="soft" in2="map" scale="${(scale * k).toFixed(1)}" xChannelSelector="R" yChannelSelector="G" result="d${keep}"/>
           <feColorMatrix in="d${keep}" type="matrix" values="${keep === "r" ? "1 0 0 0 0" : "0 0 0 0 0"}  ${keep === "g" ? "0 1 0 0 0" : "0 0 0 0 0"}  ${keep === "b" ? "0 0 1 0 0" : "0 0 0 0 0"}  0 0 0 1 0" result="${keep}"/>`;
         const f = svgEl("filter", { id, x: 0, y: 0, width: w, height: h, filterUnits: "userSpaceOnUse", primitiveUnits: "userSpaceOnUse", "color-interpolation-filters": "sRGB" });
-        f.innerHTML = `<feImage href="${lensMap(w, h, r, bezel, inset)}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="map"/>
+        if (mapKey !== `${w}x${h}x${r}`) { mapKey = `${w}x${h}x${r}`; map = lensMap(w, h, r, bezel, inset); }   // a theme flip only changes the flood colour, so keep the slow pixel-by-pixel map
+        f.innerHTML = `<feImage href="${map}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="map"/>
           <feFlood flood-color="${bg}" result="bg"/>
           <feMerge result="under"><feMergeNode in="bg"/><feMergeNode in="SourceGraphic"/></feMerge>
           <feGaussianBlur in="under" stdDeviation=".6" edgeMode="duplicate" result="soft"/>
@@ -1352,24 +1372,20 @@ void main() {
       if (dead || !w || !h) return;
       dpr = g.size(w + 2 * E, h + 2 * E, 3);
       g.set("uBc", E + w / 2, E + h / 2); g.set("uBh", w / 2, h / 2); g.set("uBr", r); g.light();
-      g.set("uBT", Math.min(h * .26, 15)); g.set("uBD", h * .42);
-      texture(); draw();
+      g.edge(h); texture(); draw();
     };
     // a picture of the bar for the glass to bend: its fill and edge, the dots, the title and the sun/moon.
     // the edge band only ever looks outward past the rim, so a stale title there doesn't matter, but a
     // press redraws it anyway since the drop looks straight down at the title
     const texture = () => {
       const W = w + 2 * E, H = h + 2 * E, bx = bar.getBoundingClientRect();
-      tc.width = Math.round(W * dpr); tc.height = Math.round(H * dpr);
-      const c = tc.getContext("2d"), cs = getComputedStyle(document.documentElement), v = (k) => cs.getPropertyValue(k).trim();
+      fit(tc, Math.round(W * dpr), Math.round(H * dpr));
+      const c = tc.getContext("2d");
       const at = (n) => { const b = n.getBoundingClientRect(); return { x: E + b.left - bx.left, y: E + b.top - bx.top, w: b.width, h: b.height }; };
-      c.scale(dpr, dpr);
+      c.setTransform(dpr, 0, 0, dpr, 0, 0);
       // the top bar sits on the window, not the page, so its bent edge has to see the window's tint too.
       // with just the page colour here the edge looked darker than the bar's surroundings
-      c.fillStyle = v("--lens-bg"); c.fillRect(0, 0, W, H);
-      c.fillStyle = getComputedStyle(bar.parentElement).backgroundColor; c.fillRect(0, 0, W, H);
-      c.beginPath(); c.roundRect ? c.roundRect(E + .5, E + .5, w - 1, h - 1, r) : c.rect(E, E, w, h);
-      c.fillStyle = v("--lens-fill"); c.fill(); c.lineWidth = 1; c.strokeStyle = v("--lens-rim"); c.stroke();
+      lensBase(c, W, H, E, E, w, h, r, getComputedStyle(bar.parentElement).backgroundColor);
       for (const d of bar.querySelectorAll(".dots i")) {
         const o = at(d); c.beginPath(); c.arc(o.x + o.w / 2, o.y + o.h / 2, o.w / 2, 0, 7); c.fillStyle = getComputedStyle(d).backgroundColor; c.fill();
       }
@@ -1380,7 +1396,7 @@ void main() {
       if (svg) {
         const o = at(svg);
         c.save(); c.translate(o.x, o.y); c.scale(o.w / 24, o.h / 24);
-        c.strokeStyle = c.fillStyle = v("--tint"); c.lineWidth = 1.8; c.lineCap = c.lineJoin = "round";
+        c.strokeStyle = c.fillStyle = getComputedStyle(svg).color; c.lineWidth = 1.8; c.lineCap = c.lineJoin = "round";
         for (const n of svg.children) {
           const path = n.tagName === "circle" ? new Path2D() : new Path2D(n.getAttribute("d"));
           if (n.tagName === "circle") path.arc(+n.getAttribute("cx"), +n.getAttribute("cy"), +n.getAttribute("r"), 0, 7);
@@ -1419,8 +1435,7 @@ void main() {
       D.x = E + b.left - bx.left + b.width / 2; D.y = E + b.top - bx.top + b.height / 2; D.w = b.width; D.h = b.height;
       // a dot gets a round drop, the theme button a capsule, both standing a little taller than the bar
       D.LH = Math.round(Math.min(h + 2 * E - 4, (b.height + 12) * 1.18)); D.LW = hit.matches(".dots i") ? D.LH : Math.round(Math.max(D.LH * 1.45, b.width + 22));
-      g.set("uThick", D.LH * .3); g.set("uDist", D.LH * .42); g.set("uZoom", 1.12);
-      texture(); go(1);
+      g.lens(D.LH); texture(); go(1);
     });
     for (const ev of ["pointerup", "pointercancel", "pointerleave"]) bar.addEventListener(ev, () => { if (to) go(0); });
     lay();
@@ -1458,7 +1473,7 @@ void main() {
     const finish = (e) => {
       clearTimeout(t);
       for (const ev of skips) removeEventListener(ev, finish, true);
-      if (e?.key === "Enter") e.preventDefault();   // don't let the skip also run a blank command
+      if (e?.key === "Enter" && e.target === input) e.preventDefault();   // don't let the skip also run a blank command (a focused button still works)
       input.value = "";                             // a skipping keypress then types into a clean prompt
       fetchBox.classList.remove("boot");
       fitArt();

@@ -64,7 +64,7 @@ a:hover { color: var(--add); }
   border: 0;
   box-shadow:
     inset 0 1px 2px var(--rim-mid), inset 0 -1px 2px var(--rim-lo),
-    inset 0 0 16px var(--glow), 0 8px 30px rgb(0 0 0 / .26), 0 1px 2px rgb(0 0 0 / .12);
+    inset 0 0 16px var(--glow), var(--glass-drop, 0 8px 30px rgb(0 0 0 / .26), 0 1px 2px rgb(0 0 0 / .12));
 }
 /* the rim: brightest on the top-left curve, gone along the straight sides. it's a 1px ring, cut out with a mask.
    on the bars, a mouse also lights it up near the cursor (--spot) and a soft glow follows it around */
@@ -119,7 +119,7 @@ a:hover { color: var(--add); }
   color: var(--dim);
   /* the big drop shadow is for glass floating over the page. this bar lives inside the window, so that
      shadow just smudged the window around it and made the bar look darker than the bottom one */
-  box-shadow: inset 0 1px 2px var(--rim-mid), inset 0 -1px 2px var(--rim-lo), inset 0 0 16px var(--glow), 0 1px 3px rgb(0 0 0 / .1);
+  --glass-drop: 0 1px 3px rgb(0 0 0 / .1);
 }
 .dots { display: flex; gap: 8px; }
 .dots i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; cursor: pointer; }   /* they do things, try them */
