@@ -792,18 +792,21 @@ vec4 rimRGB(float d, vec2 n, float k) {
   float dark = g.y, l = max(light.r, max(light.g, light.b));
   return vec4(light, l + dark * (1.0 - l));
 }
-vec3 lensColor(vec2 p, float d) {
+// how much of a spot in the picture is the bar itself. past the bar the picture is only a flat stand-in
+// for the page, so the lens lets the real page show through there instead of painting over it
+float onBar(vec2 q) { return clamp(0.5 - barD(q) * uDpr, 0.0, 1.0); }
+vec4 lensColor(vec2 p, float d) {
   vec2 n = lensN(p);
   float inside = -d;
   float x = clamp(1.0 - inside / uThick, 0.0, 1.0);
   float ti = asin(x * x), tt = asin(sin(ti) / 1.4);
   float edge = inside < uThick ? -tan(tt - ti) : 0.0;
   vec2 off = n * edge * uDist, base = uLc + (p - uLc) / uZoom;
-  vec3 c = vec3(texture2D(uTex, (base + off * 1.2) / uTexSize).r,
-                texture2D(uTex, (base + off) / uTexSize).g,
-                texture2D(uTex, (base + off * 0.8) / uTexSize).b);
+  vec2 qr = base + off * 1.2, qg = base + off, qb = base + off * 0.8;
+  vec3 m = vec3(onBar(qr), onBar(qg), onBar(qb));
+  vec3 c = vec3(texture2D(uTex, qr / uTexSize).r, texture2D(uTex, qg / uTexSize).g, texture2D(uTex, qb / uTexSize).b) * m;
   vec4 l = rimRGB(d, n, 0.3);
-  return c * (1.0 - l.a) + l.rgb;
+  return vec4(c, max(m.r, max(m.g, m.b))) * (1.0 - l.a) + l;
 }
 // the bar's own thick edge, the same bend as the lifted lens: near the rim the glass looks outward,
 // so the picture past the edge gets pulled in and curved, then it fades into the plain glass inside
@@ -827,11 +830,13 @@ void main() {
   else if (abs(db) < 6.0) o = rimRGB(db, barN(p), 0.12);
   if (uLa > 0.0) {
     float dl = lensD(p);
-    float sh = uShadow * (1.0 - smoothstep(-6.0, 12.0, lensD(p - vec2(0.0, 5.0)))) * uLa;
+    // the drop's shadow, only outside it now that you can see through the lens
+    float sh = uShadow * (1.0 - smoothstep(-6.0, 12.0, lensD(p - vec2(0.0, 5.0)))) * smoothstep(-1.0, 1.0, dl) * uLa;
     o = o * (1.0 - sh) + vec4(0.0, 0.0, 0.0, sh);
     if (dl < 1.0) {
       float a = clamp(0.5 - dl * uDpr, 0.0, 1.0) * uLa;
-      o = vec4(lensColor(p, dl) * a, a) + o * (1.0 - a);
+      vec4 lc = lensColor(p, dl) * a;
+      o = lc + o * (1.0 - lc.a);
     }
   }
   gl_FragColor = o;
