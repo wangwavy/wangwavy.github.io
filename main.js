@@ -1184,39 +1184,57 @@ void main() {
   }
 
   // ---------- the dots react to you ----------
-  // the grey dots get drawn on a canvas instead of css, so the ones near your mouse or finger swell up,
-  // light up blue and lean away from it. only the patch around the pointer gets redrawn, never the whole
-  // screen, and nothing runs at all while the pointer sits still
+  // the grey dots get drawn on a canvas instead of css, so the ones near your mouse swell a little, light
+  // up and lean away from it. kept cheap: the plain grid is drawn once into a spare canvas, and each frame
+  // only copies back the small patch around the mouse and redraws the hundred-ish dots in it, all in a
+  // few batched paths. it only reacts outside the window (the window covers the dots anyway), only to a
+  // mouse (so it never fights touch scrolling), and nothing runs while the mouse sits still
   (() => {
-    if (calm()) return;   // reduced motion keeps the plain css dots
-    const cv = el("canvas", "bgdots"), c = cv.getContext("2d");
-    if (!c) return;
+    if (calm() || !prefers("(hover: hover) and (pointer: fine)")) return;   // phones and reduced motion keep the css dots
+    const cv = el("canvas", "bgdots"), c = cv.getContext("2d"), sc = el("canvas"), s2 = sc.getContext("2d");
+    if (!c || !s2) return;
     cv.setAttribute("aria-hidden", "true"); document.body.prepend(cv); root.classList.add("fx-dots");
-    const G = 22, R = 130, PAD = 14;   // grid gap (same as the css), how far the effect reaches, room for pushed dots
-    let vw = 0, vh = 0, base = "", hi = "", raf = 0, lit = null;
-    const P = { x: 0, y: 0, tx: 0, ty: 0, a: 0, ta: 0 };   // eased pointer, where it's heading, how lit up it is
-    // clears a box and redraws every dot that lives in it, swollen and pushed by the pointer
+    const G = 22, R = 110, PAD = 8;   // grid gap (same as the css), how far it reaches, room for pushed dots
+    let vw = 0, vh = 0, dpr = 1, hi = "", raf = 0, lit = null;
+    const P = { x: 0, y: 0, tx: 0, ty: 0, a: 0, ta: 0 };   // eased mouse, where it's heading, how lit up it is
+    const dot = (p, x, y, r) => { p.moveTo(x + r, y); p.arc(x, y, r, 0, 7); };
+    const full = () => {
+      vw = innerWidth; vh = innerHeight; dpr = Math.min(2, devicePixelRatio || 1);
+      for (const k of [cv, sc]) { k.width = Math.round(vw * dpr); k.height = Math.round(vh * dpr); }
+      const cs = getComputedStyle(root); hi = cs.getPropertyValue("--dot-hi").trim();
+      // the plain grid, drawn once as one path
+      s2.setTransform(dpr, 0, 0, dpr, 0, 0); s2.fillStyle = cs.getPropertyValue("--dot").trim();
+      const p = new Path2D();
+      for (let y = G / 2; y < vh + G; y += G) for (let x = G / 2; x < vw + G; x += G) dot(p, x, y, 1.3);
+      s2.fill(p);
+      c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, cv.width, cv.height); c.drawImage(sc, 0, 0);
+      c.setTransform(dpr, 0, 0, dpr, 0, 0); c.fillStyle = s2.fillStyle;
+      lit = null; if (P.a > 0) kick();
+    };
+    // puts the plain grid back in a box, then redraws the dots near the mouse swollen, pushed and tinted
     const paint = (x0, y0, x1, y1) => {
-      x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(vw, x1); y1 = Math.min(vh, y1);
+      x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0)); x1 = Math.min(vw, Math.ceil(x1)); y1 = Math.min(vh, Math.ceil(y1));
       if (x1 <= x0 || y1 <= y0) return;
-      c.clearRect(x0, y0, x1 - x0, y1 - y0);
-      c.save(); c.beginPath(); c.rect(x0, y0, x1 - x0, y1 - y0); c.clip();
-      for (let gy = Math.floor((y0 - G / 2) / G) * G + G / 2; gy < y1 + G; gy += G) {
-        for (let gx = Math.floor((x0 - G / 2) / G) * G + G / 2; gx < x1 + G; gx += G) {
+      const w = x1 - x0, h = y1 - y0;
+      c.clearRect(x0, y0, w, h); c.drawImage(sc, x0 * dpr, y0 * dpr, w * dpr, h * dpr, x0, y0, w, h);
+      if (P.a <= 0) return;
+      const base = new Path2D(), tint = [new Path2D(), new Path2D(), new Path2D()];
+      let any = false;
+      for (let gy = Math.ceil((P.y - R - G / 2) / G) * G + G / 2; gy < P.y + R; gy += G) {
+        for (let gx = Math.ceil((P.x - R - G / 2) / G) * G + G / 2; gx < P.x + R; gx += G) {
           const dx = gx - P.x, dy = gy - P.y, d = Math.hypot(dx, dy) || 1;
-          const k = d < R ? (1 - d / R) ** 2 * P.a : 0, push = k * 9, x = gx + dx / d * push, y = gy + dy / d * push;
-          c.globalAlpha = 1; c.fillStyle = base; c.beginPath(); c.arc(x, y, 1.3 * (1 + k), 0, 7); c.fill();
-          if (k > .02) { c.globalAlpha = k; c.fillStyle = hi; c.beginPath(); c.arc(x, y, 1.3 * (1 + 1.2 * k), 0, 7); c.fill(); }
+          if (d >= R) continue;
+          const k = (1 - d / R) ** 2 * P.a, x = gx + dx / d * k * 4, y = gy + dy / d * k * 4, r = 1.3 * (1 + .45 * k);
+          c.clearRect(gx - 2.5, gy - 2.5, 5, 5);     // rub out the plain dot underneath before drawing the moved one
+          dot(base, x, y, r); any = true;
+          if (k > .08) dot(tint[Math.min(2, k * 3 | 0)], x, y, r);
         }
       }
+      if (!any) return;
+      c.fill(base);
+      c.save(); c.fillStyle = hi;
+      tint.forEach((p, i) => { c.globalAlpha = (i + 1) / 3; c.fill(p); });
       c.restore();
-    };
-    const full = () => {
-      vw = innerWidth; vh = innerHeight;
-      const dpr = Math.min(2, devicePixelRatio || 1);
-      cv.width = Math.round(vw * dpr); cv.height = Math.round(vh * dpr); c.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const cs = getComputedStyle(root); base = cs.getPropertyValue("--dot").trim(); hi = cs.getPropertyValue("--dot-hi").trim();
-      paint(0, 0, vw, vh); lit = null;
     };
     const frame = () => {
       raf = 0;
@@ -1224,22 +1242,19 @@ void main() {
       const still = Math.abs(P.tx - P.x) < .3 && Math.abs(P.ty - P.y) < .3 && Math.abs(P.ta - P.a) < .01;
       if (still) { P.x = P.tx; P.y = P.ty; P.a = P.ta; }
       const r = R + PAD, box = [P.x - r, P.y - r, P.x + r, P.y + r];
-      // redraw where it was lit last time and where it is now, in one go
-      const u = lit ? [Math.min(box[0], lit[0]), Math.min(box[1], lit[1]), Math.max(box[2], lit[2]), Math.max(box[3], lit[3])] : box;
-      paint(...u);
+      // one redraw covering where it was lit last frame and where it is now
+      paint(...(lit ? [Math.min(box[0], lit[0]), Math.min(box[1], lit[1]), Math.max(box[2], lit[2]), Math.max(box[3], lit[3])] : box));
       lit = P.a > 0 ? box : null;
       if (!still) raf = requestAnimationFrame(frame);
     };
     const kick = () => { if (!raf) raf = requestAnimationFrame(frame); };
-    const at = (e) => {
-      if (P.a < .02) { P.x = e.clientX; P.y = e.clientY; }   // coming back in: start where the pointer is, don't slide over
+    const off = () => { if (P.ta) { P.ta = 0; kick(); } };
+    addEventListener("pointermove", (e) => {
+      if (e.pointerType && e.pointerType !== "mouse") return;
+      if (e.target.closest?.("#win")) return off();
+      if (P.a < .02) { P.x = e.clientX; P.y = e.clientY; }   // coming back in: start where the mouse is, don't slide over
       P.tx = e.clientX; P.ty = e.clientY; P.ta = 1; kick();
-    };
-    const off = () => { P.ta = 0; kick(); };
-    addEventListener("pointermove", at, { passive: true });
-    addEventListener("pointerdown", at, { passive: true });
-    addEventListener("pointerup", (e) => { if (e.pointerType !== "mouse") off(); }, { passive: true });
-    addEventListener("pointercancel", off, { passive: true });
+    }, { passive: true });
     root.addEventListener("pointerleave", off);
     addEventListener("blur", off);
     full();

@@ -9,7 +9,7 @@
   --fill: rgb(255 255 255 / .10); --fill-on: rgb(255 255 255 / .16);
   --ink: #e6edf3; --k: #ffa657; --v: #a5d6ff; --cc: #848f9d; --dim: #9ba5b1;
   --add: #3fb950; --del: #f85149; --tint: #4493f8;
-  --win: rgb(22 27 34 / .4); --dot: rgba(240, 246, 252, .11); --dot-hi: rgba(88, 166, 255, .9);
+  --win: rgb(22 27 34 / .4); --dot: rgba(240, 246, 252, .11); --dot-hi: rgba(88, 166, 255, .55);
   --glass: rgb(20 24 30 / .34); --rim-hi: rgb(255 255 255 / .2); --rim-mid: rgb(255 255 255 / .09); --rim-lo: rgb(255 255 255 / .04);
   --glow: rgb(255 255 255 / .045); --sheen: rgb(255 255 255 / .05); --lift: rgb(255 255 255 / .13); --hover: rgb(255 255 255 / .09); --rim-glow: rgb(255 255 255 / .6);
   /* what the drag lens sees under it: the page, the bar's fill and the bar's edge */
@@ -24,7 +24,7 @@
   --fill: rgb(0 0 0 / .05); --fill-on: rgb(0 0 0 / .09);
   --ink: #1f2328; --k: #953800; --v: #0a3069; --cc: #656e78; --dim: #57606a;
   --add: #1a7f37; --del: #cf222e; --tint: #0969da;
-  --win: rgb(255 255 255 / .42); --dot: rgba(31, 35, 40, .13); --dot-hi: rgba(9, 105, 218, .75);
+  --win: rgb(255 255 255 / .42); --dot: rgba(31, 35, 40, .13); --dot-hi: rgba(9, 105, 218, .45);
   --glass: rgb(255 255 255 / .34); --rim-hi: rgb(255 255 255 / .6); --rim-mid: rgb(255 255 255 / .3); --rim-lo: rgb(0 0 0 / .05);
   --glow: rgb(255 255 255 / .28); --sheen: rgb(255 255 255 / .22); --lift: rgb(255 255 255 / .6); --hover: rgb(255 255 255 / .55); --rim-glow: rgb(255 255 255 / 1);
   --lens-bg: #f2f2f7; --lens-fill: #fdfdff; --lens-rim: rgb(0 0 0 / .1);
