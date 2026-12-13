@@ -98,10 +98,11 @@
 
   // ---------- the header, laid out like my github readme ----------
   const art = $("#art"), panel = $("#panel"), fetchBox = $(".fetch");
+  const FACE = S.art.replace(/^\n+|\n+$/g, "");   // my ascii portrait, same one as on my github card
   let live = [];                             // [cell, template] pairs that get refreshed every second
   const drawFetch = () => {
-    cancelAnimationFrame(scramble);
-    art.textContent = S.art.replace(/^\n+|\n+$/g, "");
+    settle();
+    art.textContent = FACE;
     const head = rule();
     head.classList.add("head");
     const who = el("span");
@@ -156,29 +157,58 @@
   // to bottom, with some jitter so it doesn't read as a plain wipe. spaces stay spaces and it's monospace,
   // so the shape and size never move and poking still works mid-way. the glyphs only reshuffle every 45ms,
   // every frame was too flickery
-  const GLYPHS = ".:-=+*cxoO#%@";
-  let scramble = 0;
+  const GLYPHS = ".:-=+*cxoO#%@", glyph = () => GLYPHS[Math.random() * GLYPHS.length | 0];
+  let scramble = 0, poked = 0;
+  // stops whichever one is playing and puts my face back exactly
+  const settle = () => {
+    cancelAnimationFrame(scramble); clearTimeout(poked);
+    art.classList.remove("g1", "g2");
+    if (art.firstChild) art.firstChild.data = FACE;
+  };
   const printIn = () => {
-    cancelAnimationFrame(scramble);
+    settle();
     const node = art.firstChild;
     if (calm() || !node) return;
-    const txt = node.data, rows = txt.split("\n").length, DUR = 650;
+    const rows = FACE.split("\n").length, DUR = 650;
     let row = 0;
-    const at = Array.from(txt, (ch) => ch === "\n" ? (row++, 0) : ch === " " ? 0 : row / rows * DUR * .6 + Math.random() * DUR * .4);
+    const at = Array.from(FACE, (ch) => ch === "\n" ? (row++, 0) : ch === " " ? 0 : row / rows * DUR * .6 + Math.random() * DUR * .4);
     let t0 = 0, last = -1;
     const step = (now) => {
       t0 ||= now;
       const e = now - t0, beat = Math.floor(e / 45);
-      if (e >= DUR) { node.data = txt; return; }
+      if (e >= DUR) return settle();
       if (beat !== last) {
         last = beat;
         let s = "";
-        for (let i = 0; i < txt.length; i++) s += at[i] > e ? GLYPHS[Math.random() * GLYPHS.length | 0] : txt[i];
+        for (let i = 0; i < FACE.length; i++) s += at[i] > e ? glyph() : FACE[i];
         node.data = s;
       }
       scramble = requestAnimationFrame(step);
     };
     scramble = requestAnimationFrame(step);
+  };
+  // poking glitches it: 4 quick frames, 65ms each. two bands of rows tear sideways by 1 to 3 characters,
+  // a few characters flip to random ones and the colours split red and cyan (the css), then it snaps back.
+  // rows get padded to the widest one first so a shifted row never makes the portrait wider
+  const glitch = () => {
+    settle();
+    const node = art.firstChild;
+    if (calm() || !node) return;
+    const rows = FACE.split("\n"), W = Math.max(...rows.map((r) => r.length)), pad = rows.map((r) => r.padEnd(W));
+    let n = 0;
+    const frame = () => {
+      if (n === 4) return settle();
+      const out = pad.slice();
+      for (let b = 0; b < 2; b++) {
+        const top = Math.random() * out.length | 0, h = 2 + (Math.random() * 3 | 0), k = (1 + (Math.random() * 3 | 0)) * (Math.random() < .5 ? -1 : 1);
+        for (let r = top; r < Math.min(out.length, top + h); r++)
+          out[r] = k > 0 ? " ".repeat(k) + out[r].slice(0, W - k) : out[r].slice(-k) + " ".repeat(-k);
+      }
+      node.data = out.map((r) => Array.from(r, (c) => c !== " " && Math.random() < .07 ? glyph() : c).join("")).join("\n");
+      art.classList.toggle("g1", n % 2 === 0); art.classList.toggle("g2", n % 2 === 1);
+      n++; poked = setTimeout(frame, 65);
+    };
+    frame();
   };
   addEventListener("resize", afterFrame(fitArt));
   document.fonts?.ready.then(fitArt);
@@ -368,7 +398,7 @@
       return e.clientX >= b.left - 1 && e.clientX <= b.right + 1 && e.clientY >= b.top - 2 && e.clientY <= b.bottom + 2;
     });
   };
-  art.addEventListener("click", (e) => onFace(e) && say(pick(["hey, that's my face", "ow", "stop poking me", "yes, that's really me", "made of 100% ascii"]), 2500));
+  art.addEventListener("click", (e) => onFace(e) && (glitch(), say(pick(["hey, that's my face", "ow", "stop poking me", "yes, that's really me", "made of 100% ascii"]), 2500)));
   const look = (file) => { view = file; paintWhere(); };
   // prints something that didn't come from typing, like the easter eggs below
   const post = (nodes) => {
