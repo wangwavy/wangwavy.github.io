@@ -47,7 +47,7 @@ window.SITE = {
   focus: "Agentic AI, LLMs, OOP, Machine Learning, Software Engineering",
 
   experience: [
-    { role: "Data Analyst", org: "COURTS Singapore", dates: "Jan 2024 - Mar 2026",
+    { role: "Data Analyst", org: "COURTS Singapore", dates: "Jul 2025 - Mar 2026",
       points: ["Built and deployed API automation systems that removed manual workload and raised productivity.",
                "Supported data warehousing work."] },
     { role: "Data Analyst Intern", org: "COURTS Singapore", dates: "Jan 2025 - Jun 2025",
