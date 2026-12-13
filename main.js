@@ -99,9 +99,10 @@
   // ---------- the header, laid out like my github readme ----------
   const art = $("#art"), panel = $("#panel"), fetchBox = $(".fetch");
   const FACE = S.art.replace(/^\n+|\n+$/g, "");   // my ascii portrait, same one as on my github card
+  // its rows padded to the widest one, so the poke glitch can shift a row without making the portrait wider
+  const ROWS = FACE.split("\n"), WIDE = Math.max(...ROWS.map((r) => r.length)), PADDED = ROWS.map((r) => r.padEnd(WIDE));
   let live = [];                             // [cell, template] pairs that get refreshed every second
   const drawFetch = () => {
-    settle();
     art.textContent = FACE;
     const head = rule();
     head.classList.add("head");
@@ -139,76 +140,52 @@
   const fitArt = () => {
     art.style.fontSize = "";
     if (getComputedStyle(fetchBox).gridTemplateColumns.split(" ").length < 2) return;
-    const rows = art.textContent.split("\n"), end = panel.lastElementChild;
-    const widest = Math.max(...rows.map((r) => r.length));
-    const cap = fetchBox.clientWidth * .45 / (widest * .6);   // never let it take more than ~45% of the width
+    const end = panel.lastElementChild;
+    const cap = fetchBox.clientWidth * .45 / (WIDE * .6);   // never let it take more than ~45% of the width
     let limit = cap;
     for (let i = 0, prev = 0; i < 5 && end; i++) {
       const target = end.getBoundingClientRect().bottom - panel.getBoundingClientRect().top;
       // if a line in the info no longer fits on one row, give it the room back from the portrait
       const spill = panel.scrollWidth - panel.clientWidth;
-      if (spill > 1 && prev) limit = Math.min(limit, prev - spill / (widest * .6));
-      const size = Math.max(6, Math.min(limit, target / (rows.length * 1.2)));
+      if (spill > 1 && prev) limit = Math.min(limit, prev - spill / (WIDE * .6));
+      const size = Math.max(6, Math.min(limit, target / (ROWS.length * 1.2)));
       if (Math.abs(size - prev) < .05) break;
       art.style.fontSize = size.toFixed(2) + "px"; prev = size;
     }
   };
-  // my face prints in when the page opens: every character starts as a random one and they settle top
-  // to bottom, with some jitter so it doesn't read as a plain wipe. spaces stay spaces and it's monospace,
-  // so the shape and size never move and poking still works mid-way. the glyphs only reshuffle every 45ms,
-  // every frame was too flickery
-  const GLYPHS = ".:-=+*cxoO#%@", glyph = () => GLYPHS[Math.random() * GLYPHS.length | 0];
-  let scramble = 0, poked = 0;
-  // stops whichever one is playing and puts my face back exactly
-  const settle = () => {
-    cancelAnimationFrame(scramble); clearTimeout(poked);
-    art.classList.remove("g1", "g2");
-    if (art.firstChild) art.firstChild.data = FACE;
+  // my face can play little animations by rewriting its text: one frame every so often, then back to
+  // normal. spaces stay where they are and it's monospace, so the shape and size never move and poking
+  // still works mid-way. one timer for all of them, so starting one cuts off whatever was playing
+  const glyph = () => pick(".:-=+*cxoO#%@");
+  let anim = 0;
+  const settle = () => { clearTimeout(anim); art.classList.remove("glitch"); art.firstChild.data = FACE; };
+  const play = (frames, ms, frame) => {
+    settle();
+    if (calm()) return;
+    let i = 0;
+    const next = () => { if (i === frames) return settle(); art.firstChild.data = frame(i++); anim = setTimeout(next, ms); };
+    next();
   };
+  // prints in when the page opens: every character starts as a random one and they settle top to bottom,
+  // with some jitter so it doesn't read as a plain wipe. 15 frames, 45ms each (every frame was too flickery)
   const printIn = () => {
-    settle();
-    const node = art.firstChild;
-    if (calm() || !node) return;
-    const rows = FACE.split("\n").length, DUR = 650;
     let row = 0;
-    const at = Array.from(FACE, (ch) => ch === "\n" ? (row++, 0) : ch === " " ? 0 : row / rows * DUR * .6 + Math.random() * DUR * .4);
-    let t0 = 0, last = -1;
-    const step = (now) => {
-      t0 ||= now;
-      const e = now - t0, beat = Math.floor(e / 45);
-      if (e >= DUR) return settle();
-      if (beat !== last) {
-        last = beat;
-        let s = "";
-        for (let i = 0; i < FACE.length; i++) s += at[i] > e ? glyph() : FACE[i];
-        node.data = s;
-      }
-      scramble = requestAnimationFrame(step);
-    };
-    scramble = requestAnimationFrame(step);
+    const chars = [...FACE], at = chars.map((ch) => ch === "\n" ? (row++, 0) : ch === " " ? 0 : row / ROWS.length * 390 + Math.random() * 260);
+    play(15, 45, (i) => chars.map((ch, j) => at[j] > i * 45 ? glyph() : ch).join(""));
   };
-  // poking glitches it: 4 quick frames, 65ms each. two bands of rows tear sideways by 1 to 3 characters,
-  // a few characters flip to random ones and the colours split red and cyan (the css), then it snaps back.
-  // rows get padded to the widest one first so a shifted row never makes the portrait wider
+  // poking glitches it: 4 frames, 65ms each. two bands of rows tear sideways by 1 to 3 characters,
+  // a few characters flip to random ones, and the css splits the colours red and cyan
   const glitch = () => {
-    settle();
-    const node = art.firstChild;
-    if (calm() || !node) return;
-    const rows = FACE.split("\n"), W = Math.max(...rows.map((r) => r.length)), pad = rows.map((r) => r.padEnd(W));
-    let n = 0;
-    const frame = () => {
-      if (n === 4) return settle();
-      const out = pad.slice();
+    play(4, 65, () => {
+      const out = PADDED.slice();
       for (let b = 0; b < 2; b++) {
-        const top = Math.random() * out.length | 0, h = 2 + (Math.random() * 3 | 0), k = (1 + (Math.random() * 3 | 0)) * (Math.random() < .5 ? -1 : 1);
+        const top = Math.random() * out.length | 0, h = pick([2, 3, 4]), k = pick([1, 2, 3]) * pick([-1, 1]);
         for (let r = top; r < Math.min(out.length, top + h); r++)
-          out[r] = k > 0 ? " ".repeat(k) + out[r].slice(0, W - k) : out[r].slice(-k) + " ".repeat(-k);
+          out[r] = k > 0 ? " ".repeat(k) + out[r].slice(0, WIDE - k) : out[r].slice(-k) + " ".repeat(-k);
       }
-      node.data = out.map((r) => Array.from(r, (c) => c !== " " && Math.random() < .07 ? glyph() : c).join("")).join("\n");
-      art.classList.toggle("g1", n % 2 === 0); art.classList.toggle("g2", n % 2 === 1);
-      n++; poked = setTimeout(frame, 65);
-    };
-    frame();
+      return out.map((r) => r.replace(/\S/g, (c) => Math.random() < .07 ? glyph() : c)).join("\n");
+    });
+    if (!calm()) art.classList.add("glitch");
   };
   addEventListener("resize", afterFrame(fitArt));
   document.fonts?.ready.then(fitArt);
@@ -328,10 +305,14 @@
   const ps = () => [span(`${who}@${S.host}`, who === "root" ? "del" : "add"), ":", span(cwd, "v"), who === "root" ? "#" : "$"];
   // aside is a passing line in the window's title bar, gone is the tab title while you're away.
   // they never cross: mutters stay in the window, the tab only changes when you leave
-  let aside = "", gone = "";
+  // once a line goes away from either place, the idle lines stay quiet for 10s after, so one never
+  // lands straight after another (a poke, the tab nagging you, or a mutter)
+  let aside = "", gone = "", talking = false, quietTill = 0;
   const paintWhere = () => {
     const t = where();
     titleEl.textContent = aside || t; document.title = gone || t;
+    if (talking && !aside && !gone) quietTill = performance.now() + 10000;
+    talking = !!(aside || gone);
     ps1.replaceChildren(...ps());
     document.documentElement.classList.toggle("root", who === "root");   // turns the cursor red too
   };
@@ -340,17 +321,13 @@
   // to get you back. the window's title bar mutters to itself now and then while you're reading too
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
   // for the random lines: each one remembers what it said last and never says it twice in a row
-  const noRepeat = () => { let last; return (a) => (last = pick(a.length > 1 ? a.filter((m) => m !== last) : a)); };
-  const mutterLine = noRepeat(), ouchLine = noRepeat();
+  const noRepeat = () => { let last; return (a) => (last = pick(a.filter((m) => m !== last))); };
+  const mutterLine = noRepeat(), ouchLine = noRepeat(), awayLine = noRepeat();
   const rand = (lo, hi) => lo + Math.random() * (hi - lo);
-  let asideT = 0, awayT = 0, quietTill = 0;
-  // coming back from the tab nagging you counts as something said too, so an idle line doesn't greet you straight away
-  const call = (msg) => { if (gone && !msg) quietTill = performance.now() + 10000; gone = msg; paintWhere(); };
-  // anything said in the title bar (a poke, an easter egg) keeps the idle lines quiet for 10s after it's gone,
-  // so one never lands straight on top of or right after another
+  let asideT = 0, awayT = 0;
+  const call = (msg) => { gone = msg; paintWhere(); };
   const say = (msg, ms) => {
     clearTimeout(asideT); aside = msg; paintWhere();
-    quietTill = performance.now() + (ms || 0) + 10000;
     if (ms) asideT = setTimeout(() => { aside = ""; paintWhere(); }, ms);
   };
   const AWAY = ["come back, i'm still here", "psst, over here", "don't leave me in the background", "i'll wait",
@@ -371,7 +348,7 @@
   const watch = () => { awayT = !here() ? later() : inCv() ? setTimeout(watch, 2000) : 0; };
   const nag = () => {
     if (here()) { call(""); if (inCv()) awayT = setTimeout(watch, 2000); return; }   // came back straight into the cv
-    call(pick(AWAY.filter((m) => m !== gone)));
+    call(awayLine(AWAY));
     awayT = setTimeout(nag, rand(6000, 12000));
   };
   const away = (e) => {
@@ -385,9 +362,11 @@
   if (document.hidden) away({ type: "visibilitychange" });   // opened in a background tab, so it's already away
   // once you're root you've found the secrets, so it stops hinting at them
   const HINTS = ["try the konami code", "there are hidden commands btw"];
-  // if something else is talking or you just poked me, it tries again a bit later instead of waiting a whole round
+  // if something else is talking it tries again a bit later, or right after the quiet ends, instead of
+  // waiting a whole round. a hidden tab just waits for the next round
   const mutter = (ms = rand(35000, 95000)) => setTimeout(() => {
-    if (document.hidden || gone || aside || performance.now() < quietTill) return mutter(rand(8000, 15000));
+    if (document.hidden) return mutter();
+    if (gone || aside || performance.now() < quietTill) return mutter(Math.max(0, quietTill - performance.now()) + rand(3000, 8000));
     say(mutterLine(who === "root" ? MUTTER.filter((m) => !HINTS.includes(m)) : MUTTER), 4500);
     mutter();
   }, ms);
@@ -1589,5 +1568,6 @@ void main() {
     for (const ev of skips) addEventListener(ev, finish, true);
     t = setTimeout(type, 450);
   });
-  intro().then(() => { printIn(); welcome(); route(); addEventListener("hashchange", route); });
+  // a link like /#about scrolls straight past my face, so it only prints in when you can see it
+  intro().then(() => { if (location.hash.length < 2) printIn(); welcome(); route(); addEventListener("hashchange", route); });
 }

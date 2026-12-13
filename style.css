@@ -145,10 +145,10 @@ a:hover { color: var(--add); }
 /* the neofetch header up top */
 .fetch { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 28px; align-items: center; margin-bottom: 18px; }
 .fetch.boot { display: none; }   /* hidden while the intro types neofetch */
-.art { margin: 0; font: inherit; font-size: 12px; line-height: 1.2; color: var(--ink); white-space: pre; }
-/* the colour split while my face glitches from a poke, flipping sides each frame */
-.art.g1 { text-shadow: -2px 0 rgb(255 40 110 / .6), 2px 0 rgb(0 210 255 / .6); }
-.art.g2 { text-shadow: 2px 0 rgb(255 40 110 / .6), -2px 0 rgb(0 210 255 / .6); }
+.art { margin: 0; font: inherit; font-size: 12px; line-height: 1.2; color: var(--ink); white-space: pre; -webkit-user-select: none; user-select: none; }
+/* the colour split while my face glitches from a poke, flipping sides every frame */
+.art.glitch { animation: split 130ms steps(1) infinite; }
+@keyframes split { from { text-shadow: -2px 0 rgb(255 40 110 / .6), 2px 0 rgb(0 210 255 / .6); } 50% { text-shadow: 2px 0 rgb(255 40 110 / .6), -2px 0 rgb(0 210 255 / .6); } }
 .panel { font-size: 14px; }
 .rule.head { font-weight: 700; }
 .panel .rule { margin-top: 0; }
