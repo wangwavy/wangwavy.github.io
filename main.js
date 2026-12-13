@@ -776,10 +776,11 @@ vec4 lensColor(vec2 p, float d) {
   vec2 off = n * edge * uDist, base = uLc + (p - uLc) / uZoom;
   vec2 qr = base + off * 1.2, qg = base + off, qb = base + off * 0.8;
   // over the bar itself the picture stays solid, so the real bar's edge never shows through a second time
-  vec3 m = max(vec3(onBar(qr), onBar(qg), onBar(qb)), onBar(p));
+  // one mask for all three colours, or a spot where only red fell off the bar came out solid with no red
+  float m = max(onBar(qg), onBar(p));
   vec3 c = vec3(texture2D(uTex, qr / uTexSize).r, texture2D(uTex, qg / uTexSize).g, texture2D(uTex, qb / uTexSize).b) * m;
   vec4 l = rimRGB(d, n, 0.3);
-  return vec4(c, max(m.r, max(m.g, m.b))) * (1.0 - l.a) + l;
+  return vec4(c, m) * (1.0 - l.a) + l;
 }
 // the bar's own thick edge, the same bend as the lifted lens: near the rim the glass looks outward,
 // so the picture past the edge gets pulled in and curved, then it fades into the plain glass inside
