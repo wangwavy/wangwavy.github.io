@@ -4,6 +4,7 @@
    the little script in index.html sets data-theme before anything paints (saved choice, or whatever
    the device uses), so light mode only needs this one block. */
 :root {
+  --lift-rim: inset 0 1px 2px var(--rim-hi), inset 0 -1px 2px var(--rim-lo), inset 0 0 14px var(--glow);   /* lifted glass: the pill and chrome's lens */
   color-scheme: dark;
   --bg: #0d1117; --surface: #161b22; --line: rgb(240 246 252 / .10);
   --fill: rgb(255 255 255 / .10); --fill-on: rgb(255 255 255 / .16);
@@ -13,7 +14,7 @@
   --glass: rgb(20 24 30 / .34); --rim-hi: rgb(255 255 255 / .2); --rim-mid: rgb(255 255 255 / .09); --rim-lo: rgb(255 255 255 / .04);
   --glow: rgb(255 255 255 / .045); --sheen: rgb(255 255 255 / .05); --lift: rgb(255 255 255 / .13); --hover: rgb(255 255 255 / .09); --rim-glow: rgb(255 255 255 / .6);
   /* what the drag lens sees under it: the page, the bar's fill and the bar's edge */
-  --lens-bg: #0d1117; --lens-fill: #20262e; --lens-rim: rgb(255 255 255 / .16);
+  --lens-bg: #0d1117; --lens-fill: #20262e; --lens-rim: rgb(255 255 255 / .16); --lens-sh: .3;
   /* the bottom bar: how wide it is, where it floats, and how much room its glass box gets around it */
   --bar-w: min(1040px, 100vw - 24px); --bar-bottom: calc(12px + env(safe-area-inset-bottom)); --bar-m: 40px;
   --rim-grad: linear-gradient(135deg, var(--rim-hi), transparent 22%, transparent 74%, var(--rim-mid));
@@ -27,7 +28,7 @@
   --win: rgb(255 255 255 / .42); --dot: rgba(31, 35, 40, .13); --dot-hi: rgba(9, 105, 218, .45);
   --glass: rgb(255 255 255 / .34); --rim-hi: rgb(255 255 255 / .6); --rim-mid: rgb(255 255 255 / .3); --rim-lo: rgb(0 0 0 / .05);
   --glow: rgb(255 255 255 / .28); --sheen: rgb(255 255 255 / .22); --lift: rgb(255 255 255 / .6); --hover: rgb(255 255 255 / .55); --rim-glow: rgb(255 255 255 / 1);
-  --lens-bg: #f2f2f7; --lens-fill: #fdfdff; --lens-rim: rgb(0 0 0 / .1);
+  --lens-bg: #f2f2f7; --lens-fill: #fdfdff; --lens-rim: rgb(0 0 0 / .1); --lens-sh: .13;
 }
 
 * { box-sizing: border-box; min-width: 0; }
@@ -73,10 +74,10 @@ a:hover { color: var(--add); }
   --mx: 50%; --my: 0%; --hl: 0; transition: --hl .35s;
   --spot: radial-gradient(140px circle at var(--mx) var(--my), color-mix(in srgb, var(--rim-glow) calc(var(--hl) * 100%), transparent), transparent 70%);
 }
-.glass::before, .win::before, .droplens > i::before, .wlight.rim { padding: 1px;
+.glass::before, .win::before, .droplens:not(.shade) > i::before, .wlight.rim { padding: 1px;
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
-.glass::before, .win::before, .droplens > i::before {
+.glass::before, .win::before, .droplens:not(.shade) > i::before {
   content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
   background: var(--rim-grad); filter: blur(.4px);
 }
@@ -197,8 +198,10 @@ a:hover { color: var(--add); }
   -webkit-mask-image: linear-gradient(to top, #000 40%, transparent); mask-image: linear-gradient(to top, #000 40%, transparent);
 }
 /* bottom bar: one floating glass capsule, every button gets the same width */
+/* the buttons and the glass boxes behind them move as one: --bar-s swells it a touch while you hold the lens,
+   --bar-x leans it after the lens (main.js sets both on just these, not the whole page) */
+.chips, .barglass, .glassfx { position: fixed; z-index: 10; left: 50%; transform: translateX(calc(-50% + var(--bar-x, 0px))) scale(var(--bar-s, 1)); }
 .chips {
-  position: fixed; z-index: 10; left: 50%; transform: translateX(calc(-50% + var(--bar-x, 0px))) scale(var(--bar-s, 1));   /* --bar-s: it swells a touch while you hold the lens, --bar-x: it leans after the lens as you drag */
   bottom: var(--bar-bottom); width: var(--bar-w);
   display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 2px;
   padding: 6px; border-radius: 32px;
@@ -229,7 +232,7 @@ a:hover { color: var(--add); }
 /* the bar's glass is drawn behind the buttons as one shape (main.js shapes it), in a box a bit bigger
    than the bar so its shadow, rim light and the lifted lens have room to poke out */
 .barglass, .glassfx {
-  position: fixed; z-index: 10; pointer-events: none; left: 50%; transform: translateX(calc(-50% + var(--bar-x, 0px))) scale(var(--bar-s, 1));
+  pointer-events: none;
   bottom: calc(var(--bar-bottom) - var(--bar-m));
   width: calc(var(--bar-w) + 2 * var(--bar-m)); height: calc(var(--bar-h, 56px) + 2 * var(--bar-m));
 }
@@ -253,17 +256,15 @@ a:hover { color: var(--add); }
 }
 .droplens > i {
   position: absolute; inset: var(--drop-e, 0px); border-radius: 999px;
-  box-shadow: inset 0 1px 2px var(--rim-hi), inset 0 -1px 2px var(--rim-lo), inset 0 0 14px var(--glow);
+  box-shadow: var(--lift-rim);
 }
 /* the lens's shadow. it's its own element on top of the lens, because anything under the lens gets bent into it.
    an outer shadow never paints inside its own box, so the lens still shows through */
 .droplens.shade { clip-path: none; z-index: 13; }
-.droplens.shade > i { box-shadow: 0 5px 16px rgb(0 0 0 / .3); }
-:root[data-theme=light] .droplens.shade > i { box-shadow: 0 5px 16px rgb(0 0 0 / .13); }
-.droplens.shade > i::before { display: none; }
+.droplens.shade > i { box-shadow: 0 5px 16px rgb(0 0 0 / var(--lens-sh)); }   /* same strength as the webgl lens's */
 .thumb.lift {
   background: radial-gradient(120% 90% at 50% 0%, var(--sheen), transparent 60%), var(--lift);
-  box-shadow: inset 0 1px 2px var(--rim-hi), inset 0 -1px 2px var(--rim-lo), inset 0 0 14px var(--glow), 0 8px 22px rgb(0 0 0 / .22);
+  box-shadow: var(--lift-rim), 0 8px 22px rgb(0 0 0 / .22);
 }
 
 button:focus-visible, a:focus-visible { outline: 2px solid var(--add); outline-offset: 2px; }
@@ -292,7 +293,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--add); outline-o
   .thumb, .thumb.lift { background: var(--fill-on); box-shadow: none; }
   body::before { display: none; }
   .edge { display: none; }
-  .bg-rim .glowp, .glassfx, .barfx, .wlight { display: none; }
+  .bg-rim .glowp, .glassfx, .barfx, .wlight, .droplens { display: none; }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .glass, .win { background: var(--surface); }
@@ -300,7 +301,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--add); outline-o
 /* increase contrast: solid fills and a proper 1px border instead of the faint rim */
 @media (prefers-contrast: more) {
   .glass, .win { background: var(--surface); box-shadow: inset 0 0 0 1px var(--dim), 0 8px 30px rgb(0 0 0 / .3); }
-  .glass::before, .win::before, .glass::after { display: none; }
+  .glass::before, .win::before, .glass::after, .droplens > i::before { display: none; }
+  .droplens:not(.shade) > i { box-shadow: inset 0 0 0 1px var(--dim); }
   :root { --cc: var(--dim); }
 }
 @media (prefers-reduced-motion: reduce) {

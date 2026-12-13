@@ -663,15 +663,12 @@
     for (const o of boxes) { const d = Math.hypot((o.x - x) / o.w, (o.y - y) / o.h); if (d < bd) { bd = d; best = o.b; } }
     return best;
   };
-  // measured once per press, because the bar swells mid-hold and would move under the finger
-  let barRect = null;
-  // the bar grows a touch while you hold it (barS), so this works from its middle, which never moves
-  let barS = 1;
-  // and it gets tugged sideways after the lens while you drag it (Bx, in screen px), so take that back out too
-  let Bx = 0, Bvx = 0;
+  // the bar grows a touch while you hold it (barS) and leans after the lens (Bx, screen px). the live box
+  // already has both in it, so working from its middle and undoing the scale is all it takes
+  let barS = 1, Bx = 0, Bvx = 0;
   const local = (e) => {
-    const r = barRect || chips.getBoundingClientRect();
-    return { x: barW / 2 + (e.clientX - r.left - r.width / 2 - Bx) / barS, y: barH / 2 + (e.clientY - r.top - r.height / 2) / barS, cx: e.clientX };
+    const r = chips.getBoundingClientRect();
+    return { x: barW / 2 + (e.clientX - r.left - r.width / 2) / barS, y: barH / 2 + (e.clientY - r.top - r.height / 2) / barS };
   };
 
   const P = { x: 0, y: 0, vx: 0, vy: 0, s: 1, vs: 0, w: 0, h: 0, shown: false };
@@ -702,6 +699,7 @@
     <path class="glowp" filter="url(#bgGlow)"/><path class="rimp"/>`;
   glassBox.append(shadow, shell, rim);
   chips.before(glassBox);
+  const barNodes = [chips, glassBox];   // everything that swells and leans with the bar (the webgl box joins later)
   const shadowPaths = [...shadow.querySelectorAll("path")], rimPaths = [...rim.querySelectorAll("path")];
   // the bar's outline (one rounded shape that the fill, rim and shadow all follow), redone per resize
   let R = 0, fx = null;
@@ -728,7 +726,7 @@
   // glass does: a soft shine all round the rim, a brighter glare on the curves facing the light (top-left
   // and bottom-right), and a thin dark line right at the very edge.
   // while you hold or drag the highlight it lifts into a lens that really bends what's under it: the
-  // middle magnifies the bar, the rim pulls the picture in like a thick drop of glass, and red, green
+  // middle shows the bar a little smaller, the rim pulls the picture in like a thick drop of glass, and red, green
   // and blue bend by slightly different amounts. that split is the rainbow you see at the rim, it's
   // the light doing it, not a painted gradient.
   // the refraction, glare and dark edge maths follows Charles Yin's Liquid Glass Studio
@@ -742,7 +740,7 @@ uniform vec2 uBc, uBh; uniform float uBr;
 uniform float uLa; uniform vec2 uLc, uLh; uniform float uZoom, uThick, uDist;
 uniform sampler2D uTex; uniform vec2 uTexSize;
 uniform vec2 uLight; uniform float uShine, uGlare, uDark, uShadow;
-uniform float uBT, uBD, uBA, uSee;
+uniform float uBT, uBD, uBA;
 float rr(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
 float barD(vec2 p) { return rr(p - uBc, uBh, uBr); }
 float lensD(vec2 p) { return rr(p - uLc, uLh, uLh.y); }
@@ -805,12 +803,11 @@ void main() {
   else if (abs(db) < 6.0) o = rimRGB(db, barN(p), 0.12);
   if (uLa > 0.0) {
     float dl = lensD(p);
-    // the drop's shadow, only outside it now that you can see through the lens. not in chrome: the real
-    // lens there shrinks what's under it, so it saw this shadow just past its edge and drew it again inside
-    // as a second border. chrome gets a css shadow on top instead, where the lens can't see it
-    float sh = uShadow * (1.0 - smoothstep(-6.0, 12.0, lensD(p - vec2(0.0, 5.0)))) * smoothstep(-1.0, 1.0, dl) * uLa * (1.0 - uSee);
+    // the drop's shadow, only outside it now that you can see through the lens (chrome doesn't get here,
+    // its real lens has a css shade instead)
+    float sh = uShadow * (1.0 - smoothstep(-6.0, 12.0, lensD(p - vec2(0.0, 5.0)))) * smoothstep(-1.0, 1.0, dl) * uLa;
     o = o * (1.0 - sh) + vec4(0.0, 0.0, 0.0, sh);
-    if (dl < 1.0 && uSee < 0.5) {   // in chrome a real element bends the page instead (see the drop further down)
+    if (dl < 1.0) {
       float a = clamp(0.5 - dl * uDpr, 0.0, 1.0) * uLa;
       vec4 lc = lensColor(p, dl) * a;
       o = lc + o * (1.0 - lc.a);
@@ -854,7 +851,7 @@ void main() {
       // light comes from the top-left. in light mode the white shine barely shows on white glass, so the
       // dark hairline does more of the work there. toned down a bit, the edges were too bright
       set("uLight", -Math.SQRT1_2, -Math.SQRT1_2);
-      set("uShine", lightMode ? .2 : .09); set("uGlare", lightMode ? .6 : .45); set("uDark", lightMode ? .2 : .45); set("uShadow", lightMode ? .13 : .3);
+      set("uShine", lightMode ? .2 : .09); set("uGlare", lightMode ? .6 : .45); set("uDark", lightMode ? .2 : .45); set("uShadow", parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--lens-sh")) || .3);
       set("uBA", lightMode ? .75 : .9);     // how solid the bent edge band is before it fades into the glass
     };
     // if the gpu drops the canvas (rare, low memory on phones), quietly go back to the plain glass
@@ -862,7 +859,8 @@ void main() {
     // both bars share these so they always look the same: the bar's own bent edge (kept shallow so it
     // stays clear of the labels), and the drop that lifts off when you press
     const edge = (h) => { set("uBT", Math.min(h * .26, 15)); set("uBD", h * .42); };
-    const lens = (LH) => { set("uThick", LH * .3); set("uDist", LH * .42); set("uZoom", 1 / ZOOM); };
+    // zoom: over 1 magnifies (the title bar's press lens), under 1 shrinks (the bottom bar's, like the app store's)
+    const lens = (LH, zoom = 1.12) => { set("uThick", LH * .3); set("uDist", LH * .42); set("uZoom", zoom); };
     return { gl, set, setTex, size, draw, light, edge, lens };
   };
   // the start of every lens picture: what's behind the bar (the page, plus the window's tint for the
@@ -881,19 +879,36 @@ void main() {
   // the bottom bar's light and the drag lens share one canvas, sat just above the buttons.
   // Lm is how far the highlight has lifted into a lens (0 resting, 1 fully lifted)
   let Lm = 0, Lv = 0, sqx = 1, sqy = 1;
-  let drop = null, shade = null;   // shade: the lens's shadow, sitting above it so the lens can't see it
-  const DROP_E = 14;   // chrome only: the lifted lens as a real element so it bends the actual page (set up further down)
+  let drops = [];   // chrome's real lens and its shade, see makeFx
+  const DROP_E = 14;
+  // svg filters on what's behind an element only work in chromium (safari has no url() backdrop filter)
+  const lensOK = !solid() && !!window.ResizeObserver && !!navigator.userAgentData?.brands?.some((b) => /Chromium/.test(b.brand));
   const makeFx = () => {
     if (solid()) return null;
     const fxBox = el("div", "glassfx"), cv = el("canvas");
     fxBox.setAttribute("aria-hidden", "true"); fxBox.append(cv);
     const g = glassGL(cv, () => {
-      fx = null; fxBox.remove(); document.documentElement.classList.remove("fx-chips"); drop?.remove(); shade?.remove(); drop = shade = null;
+      fx = null; fxBox.remove(); document.documentElement.classList.remove("fx-chips");
+      barNodes.splice(barNodes.indexOf(fxBox), 1);
+      for (const n of drops) n.remove();
+      drops = [];
       thumb.style.opacity = thumb.style.transition = "";
+      if (barW) outline();   // the svg rim was skipped while webgl drew it, so give it its shape back
     });
     if (!g) return null;
-    chips.after(fxBox);
+    chips.after(fxBox); barNodes.push(fxBox);
     document.documentElement.classList.add("fx-chips");
+    // chrome only: the lifted lens as a real element so it bends the actual page (its filter is set up further
+    // down). it shrinks what's under it, so it has to see a bit past its own edge, and chrome only hands a
+    // backdrop filter what's inside the element's box. so the box is DROP_E bigger all round and clip-path
+    // trims it back to the capsule. the shade is its shadow, on top so the lens can't see it and bend it in
+    if (lensOK) {
+      drops = ["droplens", "droplens shade"].map((c) => {
+        const n = el("div", c); n.setAttribute("aria-hidden", "true"); n.append(el("i"));
+        n.style.setProperty("--drop-e", DROP_E + "px"); document.body.append(n);
+        return n;
+      });
+    }
     // the lens needs a picture of what's under it to bend, so I draw the bar into a hidden canvas once
     // per resize: the bar's fill and edge, and every label in the tint colour like apple's tab lens
     const tc = el("canvas");
@@ -911,27 +926,29 @@ void main() {
     };
     // the bar's light only changes when the bar resizes or the lens moves, so most frames (like the
     // highlight just gliding between buttons) skip the redraw. force is for a new size or theme
-    let drawn = "";
+    let drawn = "", dropOn = "", dropAt = "";
+    // chrome's lens stays one size (so its bend map never has to be redrawn) and gets scaled into shape.
+    // it lives on the page, not in the bar, so it's placed from the bar's live box every frame, lean and swell included
+    const placeDrops = (la, lw, lh) => {
+      const on = la > 0 ? la.toFixed(3) : "";
+      if (on !== dropOn) { dropOn = on; for (const n of drops) { n.style.opacity = on || "0"; n.style.visibility = on ? "visible" : "hidden"; } }
+      if (!on) return;
+      const b = cv.getBoundingClientRect(), k = b.width / W || 1;   // k: how much the bar has swollen
+      const t = `translate(${(b.left + (M + P.x) * k - LW / 2 - DROP_E).toFixed(2)}px, ${(b.top + (M + P.y) * k - LH / 2 - DROP_E).toFixed(2)}px) scale(${(lw * k / LW).toFixed(3)}, ${(lh * k / LH).toFixed(3)})`;
+      if (t !== dropAt) { dropAt = t; for (const n of drops) n.style.transform = t; }
+    };
     const draw = (force) => {
       if (!barW) return;
       const la = P.shown ? clamp(Lm * 2.5, 0, 1) : 0;
-      const key = [0];
-      if (la > 0) key.push(la, Lm, P.x, P.y, P.w, P.h, P.s, sqx, sqy);
-      const k = key.map((n) => n.toFixed(2)).join();
+      // grows out of the resting pill into the full lens, and keeps the little squash while it moves
+      const e = clamp(Lm, 0, 1.2), lw = (P.w * P.s + (LW - P.w * P.s) * e) * sqx, lh = (P.h * P.s + (LH - P.h * P.s) * e) * sqy;
+      // in chrome the real element is the lens, so webgl only draws the bar's light, which the lens doesn't touch
+      const gla = drops.length ? (placeDrops(la, lw, lh), 0) : la;
+      const k = gla > 0 ? [Lm, P.x, P.y, P.w, P.h, P.s, sqx, sqy].map((n) => n.toFixed(2)).join() : "";
       if (!force && k === drawn) return;
       drawn = k;
-      g.set("uLa", la);
-      if (la > 0) {
-        // grows out of the resting pill into the full lens, and keeps the little squash while it moves
-        const e = clamp(Lm, 0, 1.2), lw = (P.w * P.s + (LW - P.w * P.s) * e) * sqx, lh = (P.h * P.s + (LH - P.h * P.s) * e) * sqy;
-        g.set("uLc", M + P.x, M + P.y); g.set("uLh", lw / 2, lh / 2);
-        if (drop) {
-          // it stays one size (so its bend map never has to be redrawn) and gets scaled into shape instead
-          const b = cv.getBoundingClientRect(), k = b.width / W || 1;   // k: how much the bar has swollen
-          shade.style.transform = drop.style.transform = `translate(${(b.left + (M + P.x) * k - LW / 2 - DROP_E).toFixed(2)}px, ${(b.top + (M + P.y) * k - LH / 2 - DROP_E).toFixed(2)}px) scale(${(lw * k / LW).toFixed(3)}, ${(lh * k / LH).toFixed(3)})`;
-        }
-      }
-      for (const n of drop ? [drop, shade] : []) { n.style.opacity = la.toFixed(3); n.style.visibility = la > 0 ? "visible" : "hidden"; }
+      g.set("uLa", gla);
+      if (gla > 0) { g.set("uLc", M + P.x, M + P.y); g.set("uLh", lw / 2, lh / 2); }
       g.draw();
     };
     const layout = () => {
@@ -942,8 +959,8 @@ void main() {
       const bh = Math.max(...boxes.map((o) => o.h)), bw = Math.max(...boxes.map((o) => o.w));
       LH = Math.round(bh + 34); LW = Math.round(Math.max(LH * 1.45, bw + 34));
       g.set("uBc", M + barW / 2, M + barH / 2); g.set("uBh", barW / 2, barH / 2); g.set("uBr", R);
-      g.edge(barH); g.lens(LH); g.set("uSee", drop ? 1 : 0);
-      for (const n of drop ? [drop, shade] : []) { n.style.width = LW + 2 * DROP_E + "px"; n.style.height = LH + 2 * DROP_E + "px"; }
+      g.edge(barH); g.lens(LH, ZOOM);
+      for (const n of drops) { n.style.width = LW + 2 * DROP_E + "px"; n.style.height = LH + 2 * DROP_E + "px"; }
       g.light(); texture(); draw(true);
     };
     return { layout, draw, texture, light: g.light };
@@ -954,7 +971,7 @@ void main() {
   const spring = (pos, vel, to, k, c, dt) => { vel += (-k * (pos - to) - c * vel) * dt; return [pos + vel * dt, vel]; };
   const kick = () => { if (!raf) { last = performance.now(); raf = requestAnimationFrame(step); } };
   const swell = new Map();               // last scale I gave each label, so I only touch the ones that change
-  let thumbWH = "", thumbLift = false, barX = "0px";  // the pill's last size and fade state, so I only touch them when they change
+  let thumbWH = "", thumbLift = false, barSs = "1.0000", barX = "0.00px";  // the pill's last size and fade state, so I only touch them when they change
 
   const paint = () => {
     const sp = Math.hypot(P.vx, P.vy), st = calm() ? 0 : Math.min(.22, sp / 4000);
@@ -966,9 +983,10 @@ void main() {
     thumb.classList.toggle("on", P.shown);
     sqx = sx / P.s; sqy = sy / P.s;
     // holding the lens swells the whole bar a little, smoothly, riding the same spring as the lift
-    const bs = 1 + .02 * clamp(Lm, 0, 1.2), bx = Math.abs(Bx) < .05 ? "0px" : Bx.toFixed(2) + "px";
-    if (Math.abs(bs - barS) > .0005 || (bs === 1 && barS !== 1)) { barS = bs; document.documentElement.style.setProperty("--bar-s", bs.toFixed(4)); }
-    if (barX !== bx) { barX = bx; document.documentElement.style.setProperty("--bar-x", bx); }
+    // set on the bar's own boxes only: on the page root it would restyle the whole page every frame
+    const bs = (1 + .02 * clamp(Lm, 0, 1.2)).toFixed(4), bx = (Math.abs(Bx) < .05 ? 0 : Bx).toFixed(2) + "px";
+    if (bs !== barSs) { barSs = bs; barS = +bs; for (const n of barNodes) n.style.setProperty("--bar-s", bs); }
+    if (bx !== barX) { barX = bx; for (const n of barNodes) n.style.setProperty("--bar-x", bx); }
     // with webgl the lens takes over from the plain pill as it lifts. the pill's css fade is switched off
     // meanwhile, or it lags a frame behind the lens and the two outlines overlap
     if (fx) {
@@ -1001,14 +1019,13 @@ void main() {
       sTo = LIFT;
     } else if (mode === "coast") {
       // after a flick: friction slows it down and the ends bounce it back
-      P.vx *= Math.pow(.04, dt); P.vy *= Math.pow(.04, dt);   // keeps 4% of its speed after a second
-      P.x += P.vx * dt; P.y += P.vy * dt;
+      P.vx *= Math.pow(.04, dt);   // keeps 4% of its speed after a second
+      P.x += P.vx * dt;
       const L = limits(LIFT);
       if (P.x < L.lx) { P.x = L.lx; P.vx = Math.abs(P.vx) * .55; }
       else if (P.x > L.hx) { P.x = L.hx; P.vx = -Math.abs(P.vx) * .55; }
-      if (P.y < L.ly) { P.y = L.ly; P.vy = Math.abs(P.vy) * .55; } else if (P.y > L.hy) { P.y = L.hy; P.vy = -Math.abs(P.vy) * .55; }
       sTo = LIFT;
-      if (Math.hypot(P.vx, P.vy) < 260) { goal = nearest(P.x, P.y); mode = "land"; }
+      if (Math.abs(P.vx) < 260) { goal = nearest(P.x, P.y); mode = "land"; }
     } else if (goal) {
       // gliding onto a button with a little bounce
       const o = box(goal);
@@ -1023,9 +1040,10 @@ void main() {
       }
     }
     [P.s, P.vs] = spring(P.s, P.vs, sTo, 500, 30, dt);
-    // the whole bar leans after the lens, more the further you drag, but it never goes more than 10px.
-    // pull past the first or last button and that's all you get, the bar stretching out after you
-    const bTo = mode === "drag" && finger && press ? 10 * Math.tanh((finger.cx - press.cx0) / 160) : 0;
+    // the whole bar leans after the lens, never more than 10px: the further you drag, and once you let go,
+    // the faster it's sliding. pull past the first or last button and that's all you get, the bar just leans
+    const bTo = mode === "drag" && finger && press ? 10 * Math.tanh((finger.cx - press.cx0) / 160)
+      : mode === "coast" || mode === "land" ? 10 * Math.tanh(P.vx / 1400) : 0;
     [Bx, Bvx] = spring(Bx, Bvx, bTo, 260, 22, dt);
     const lTo = fx && (mode === "press" || mode === "drag" || mode === "coast") ? 1 : 0;
     [Lm, Lv] = spring(Lm, Lv, lTo, 420, 30, dt); if (Lm < 0) Lm = Lv = 0;
@@ -1065,11 +1083,10 @@ void main() {
   chips.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || press) return;     // one finger at a time
     if (!boxes.length || !barW) measure();
-    barRect = chips.getBoundingClientRect();
     const p = local(e), b = nearest(p.x, p.y);
     if (!b) return;
     chips.setPointerCapture?.(e.pointerId);
-    press = { id: e.pointerId, x0: p.x, y0: p.y, cx0: e.clientX, moved: false, hist: [{ ...p, t: performance.now() }] };
+    press = { id: e.pointerId, cx0: e.clientX, cy0: e.clientY, moved: false, hist: [{ ...p, t: performance.now() }] };
     if (calm() || isClear(b)) return;        // pressing clear leaves the glass alone
     // a press glides it gently to that button and swells it a bit; dragging takes over once you move
     onLand = null;
@@ -1081,18 +1098,19 @@ void main() {
     if (!press || e.pointerId !== press.id) return;
     const p = local(e);
     press.hist.push({ ...p, t: performance.now() }); if (press.hist.length > 6) press.hist.shift();
-    if (!press.moved && Math.hypot(p.x - press.x0, p.y - press.y0) > 6) {
+    // counted on screen, so the bar springing back under a still finger doesn't count as a drag
+    if (!press.moved && Math.hypot(e.clientX - press.cx0, e.clientY - press.cy0) > 6) {
       press.moved = true;
       if (calm()) return;
       if (!P.shown) { jump(nearest(p.x, p.y)); P.s = .9; P.shown = true; }
       mode = "drag"; thumb.classList.add("lift");
     }
-    if (press.moved && !calm()) { finger = p; kick(); }
+    if (press.moved && !calm()) { finger = { ...p, cx: e.clientX }; kick(); }
   });
   const release = (go) => (e) => {
     if (!press || e.pointerId !== press.id) return;
     const was = press, p = e.clientX === undefined ? was.hist[was.hist.length - 1] : local(e);
-    press = null; finger = null; barRect = null; thumb.classList.remove("lift");
+    press = null; finger = null; thumb.classList.remove("lift");
     if (!go) { mode = "rest"; goal = current; P.shown = !!current; kick(); return; }
     if (calm() || !was.moved) { mode = "rest"; run(nearest(p.x, p.y)); return; }
     // how fast it was thrown, from the last tenth of a second only
@@ -1270,8 +1288,7 @@ void main() {
   // ---------- liquid glass lensing ----------
   // chromium can run an svg filter on whatever's behind an element, so there the bars actually bend
   // the page near their rounded edges like real glass. other browsers keep the plain glass from the css.
-  const lensOK = !solid() && !!navigator.userAgentData?.brands?.some((b) => /Chromium/.test(b.brand));
-  if (lensOK && window.ResizeObserver) {
+  if (lensOK) {
     const svg = svgEl("svg", { "aria-hidden": "true" }), defs = svgEl("defs");
     svg.style.cssText = "position:absolute;width:0;height:0;overflow:hidden";
     svg.append(defs); document.body.append(svg);
@@ -1279,15 +1296,30 @@ void main() {
     const EDGE = Math.tan(Math.PI / 2 - Math.asin(1 / 1.4));   // the bend right at the rim, so the map tops out at 1
     // zoom under 1 also shrinks the whole picture a little, like the app store's lens (needs the filter's
     // scale to turn px into map units)
-    const lensMap = (w, h, r, bezel, inset = 0, zoom = 1, scale = 1) => {
-      const zk = (1 / zoom - 1) / scale * 255;
+    const mapURL = (w, h, fill) => {
+      const c = el("canvas"); c.width = w; c.height = h;
+      const g = c.getContext("2d"), img = g.createImageData(w, h);
+      fill(img.data);
+      g.putImageData(img, 0, 0);
+      return c.toDataURL();
+    };
+    // zoom gets a pass of its own, before the colour split, so red green and blue all shrink the same
+    // (inside the split each colour shrank a different amount and fringed every label under the lens).
+    // ZS is how far the map's 0-255 can push, in px
+    const ZS = 32;
+    const zoomMap = (w, h, zoom) => mapURL(w, h, (px) => {
+      const k = (1 / zoom - 1) / ZS * 255, hx = w / 2, hy = h / 2;
+      for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i += 4) {
+        px[i] = 128 + (x + .5 - hx) * k; px[i + 1] = 128 + (y + .5 - hy) * k; px[i + 2] = 128; px[i + 3] = 255;
+      }
+    });
+    const lensMap = (w, h, r, bezel, inset = 0) => {
       const c = el("canvas"); c.width = w; c.height = h;
       const g = c.getContext("2d"), img = g.createImageData(w, h), px = img.data;
       const hx = w / 2, hy = h / 2, ix = hx - inset, iy = hy - inset;
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
         const i = (y * w + x) * 4;
-        const zx = 128 + (x + .5 - hx) * zk, zy = 128 + (y + .5 - hy) * zk;
-        px[i] = zx; px[i + 1] = zy; px[i + 2] = 128; px[i + 3] = 255;
+        px[i] = px[i + 1] = px[i + 2] = 128; px[i + 3] = 255;
         const qx = Math.abs(x + .5 - hx) - (ix - r), qy = Math.abs(y + .5 - hy) - (iy - r);
         const ox = Math.max(qx, 0), oy = Math.max(qy, 0), ol = Math.hypot(ox, oy);
         const dist = r - ol - Math.min(Math.max(qx, qy), 0);     // how far inside the rounded edge
@@ -1297,7 +1329,7 @@ void main() {
         nx *= Math.sign(x + .5 - hx) || 1; ny *= Math.sign(y + .5 - hy) || 1;
         // how much light bends at this depth, by snell's law on a rounded edge (same as the webgl lens)
         const xr = 1 - dist / bezel, ti = Math.asin(xr * xr), m = Math.tan(ti - Math.asin(Math.sin(ti) / 1.4)) / EDGE;
-        px[i] = zx - nx * m * 127; px[i + 1] = zy - ny * m * 127;   // (the pixel array clamps to 0-255 by itself)
+        px[i] = 128 - nx * m * 127; px[i + 1] = 128 - ny * m * 127;
       }
       g.putImageData(img, 0, 0);
       return c.toDataURL();
@@ -1305,8 +1337,9 @@ void main() {
     // inset: how far in from the node's edge the glass shape actually starts (the bottom bar's box is
     // bigger than the bar so the light and the lens have room to poke out)
     const lens = (node, id, inset = 0, radius = () => radiusOf(node), zoom = 1) => {
-      let last = "", mapKey = "", map = "";
+      let last = "", mapKey = "", map = "", zmap = "";
       const build = () => {
+        if (!node.isConnected) return;   // (the drop goes away if webgl does)
         const w = Math.round(node.offsetWidth), h = Math.round(node.offsetHeight), ih = h - 2 * inset;
         const r = Math.min(radius(), ih / 2, w / 2 - inset), bg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
         if (!w || ih <= 0 || last === `${w}x${h}x${r}${bg}`) return;
@@ -1317,14 +1350,17 @@ void main() {
         // came out as solid grey (really dark in light mode). laying the page colour under it first keeps it opaque
         // real glass splits colours a little where it bends light, so red, green and blue each get
         // pushed a slightly different amount. that's the faint rainbow fringe right at the rim
-        const split = (k, keep) => `<feDisplacementMap in="soft" in2="map" scale="${(scale * k).toFixed(1)}" xChannelSelector="R" yChannelSelector="G" result="d${keep}"/>
+        const src = zmap ? "zoomed" : "soft";
+        const split = (k, keep) => `<feDisplacementMap in="${src}" in2="map" scale="${(scale * k).toFixed(1)}" xChannelSelector="R" yChannelSelector="G" result="d${keep}"/>
           <feColorMatrix in="d${keep}" type="matrix" values="${keep === "r" ? "1 0 0 0 0" : "0 0 0 0 0"}  ${keep === "g" ? "0 1 0 0 0" : "0 0 0 0 0"}  ${keep === "b" ? "0 0 1 0 0" : "0 0 0 0 0"}  0 0 0 1 0" result="${keep}"/>`;
         const f = svgEl("filter", { id, x: 0, y: 0, width: w, height: h, filterUnits: "userSpaceOnUse", primitiveUnits: "userSpaceOnUse", "color-interpolation-filters": "sRGB" });
-        if (mapKey !== `${w}x${h}x${r}`) { mapKey = `${w}x${h}x${r}`; map = lensMap(w, h, r, bezel, inset, zoom, scale); }   // a theme flip only changes the flood colour, so keep the slow pixel-by-pixel map
+        if (mapKey !== `${w}x${h}x${r}`) { mapKey = `${w}x${h}x${r}`; map = lensMap(w, h, r, bezel, inset); zmap = zoom === 1 ? "" : zoomMap(w, h, zoom); }   // a theme flip only changes the flood colour, so keep the slow pixel-by-pixel map
         f.innerHTML = `<feImage href="${map}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="map"/>
           <feFlood flood-color="${bg}" result="bg"/>
           <feMerge result="under"><feMergeNode in="bg"/><feMergeNode in="SourceGraphic"/></feMerge>
           <feGaussianBlur in="under" stdDeviation=".6" edgeMode="duplicate" result="soft"/>
+          ${zmap ? `<feImage href="${zmap}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="zmap"/>
+          <feDisplacementMap in="soft" in2="zmap" scale="${ZS}" xChannelSelector="R" yChannelSelector="G" result="zoomed"/>` : ""}
           ${split(1.14, "r")}${split(1, "g")}${split(.86, "b")}
           <feComposite in="r" in2="g" operator="arithmetic" k2="1" k3="1" result="rg"/>
           <feComposite in="rg" in2="b" operator="arithmetic" k2="1" k3="1"/>`;
@@ -1344,19 +1380,8 @@ void main() {
     lens(shell, "lg-chips", M, () => R);
     // the drag lens. webgl can't see the page, only a picture of the bar I draw for it, so in chrome the
     // lifted lens is a real element on top with the same bend filter, and it bends whatever's actually
-    // under it: the labels, the bar's own edge, the text behind. the webgl canvas still draws its shadow
-    if (fx) {
-      // it shrinks what's under it, so it has to see a bit past its own edge. chrome only hands a backdrop
-      // filter what's inside the element's box, and anything past that came back empty, so red and green went
-      // missing at the sides and left two blue streaks. so the box is DROP_E bigger all round, and clip-path
-      // trims what you see back down to the capsule
-      drop = el("div", "droplens"); drop.setAttribute("aria-hidden", "true"); drop.append(el("i"));
-      shade = el("div", "droplens shade"); shade.setAttribute("aria-hidden", "true"); shade.append(el("i"));
-      for (const n of [drop, shade]) n.style.setProperty("--drop-e", DROP_E + "px");
-      document.body.append(drop, shade);
-      if (barW) fx.layout();
-      lens(drop, "lg-drop", DROP_E, () => 999, ZOOM);
-    }
+    // under it: the labels, the bar's own edge, the text behind
+    if (drops.length) lens(drops[0], "lg-drop", DROP_E, () => 999, ZOOM);
   }
 
   // the title bar gets the same light on its rim, and the same press lens as the bottom bar's highlight:
