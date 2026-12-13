@@ -14,6 +14,8 @@
   --glow: rgb(255 255 255 / .045); --sheen: rgb(255 255 255 / .05); --lift: rgb(255 255 255 / .13); --hover: rgb(255 255 255 / .09); --rim-glow: rgb(255 255 255 / .6);
   /* what the drag lens sees under it: the page, the bar's fill and the bar's edge */
   --lens-bg: #0d1117; --lens-fill: #20262e; --lens-rim: rgb(255 255 255 / .16);
+  /* the drifting colour blobs: blue, green, orange, purple. old rgba() style on purpose, main.js reads them for canvas */
+  --b1: rgba(68, 147, 248, .26); --b2: rgba(63, 185, 80, .18); --b3: rgba(255, 166, 87, .18); --b4: rgba(188, 140, 255, .22);
   /* the bottom bar: how wide it is, where it floats, and how much room its glass gets to stretch into */
   --bar-w: min(1040px, 100vw - 24px); --bar-bottom: calc(12px + env(safe-area-inset-bottom)); --bar-m: 40px;
   --rim-grad: linear-gradient(135deg, var(--rim-hi), transparent 22%, transparent 74%, var(--rim-mid));
@@ -28,6 +30,7 @@
   --glass: rgb(255 255 255 / .34); --rim-hi: rgb(255 255 255 / .6); --rim-mid: rgb(255 255 255 / .3); --rim-lo: rgb(0 0 0 / .05);
   --glow: rgb(255 255 255 / .28); --sheen: rgb(255 255 255 / .22); --lift: rgb(255 255 255 / .6); --hover: rgb(255 255 255 / .55); --rim-glow: rgb(255 255 255 / 1);
   --lens-bg: #f2f2f7; --lens-fill: #fdfdff; --lens-rim: rgb(0 0 0 / .1);
+  --b1: rgba(9, 105, 218, .16); --b2: rgba(26, 127, 55, .12); --b3: rgba(255, 140, 50, .2); --b4: rgba(130, 80, 223, .14);
 }
 
 * { box-sizing: border-box; min-width: 0; }
@@ -43,6 +46,13 @@ body {
    repaint the whole page on every scroll, which was a big part of the lag when spamming commands */
 body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
   background: radial-gradient(circle, var(--dot) 1.2px, transparent 1.6px) 0 0 / 22px 22px; }
+/* the colour blobs sit under the dots. main.js moves them around, slowly */
+.blobs { position: fixed; inset: 0; z-index: -2; overflow: hidden; pointer-events: none; }
+.blobs i { position: absolute; left: 0; top: 0; border-radius: 50%; will-change: transform; }
+.blobs i:nth-child(1) { background: radial-gradient(circle closest-side, var(--b1), transparent); }
+.blobs i:nth-child(2) { background: radial-gradient(circle closest-side, var(--b2), transparent); }
+.blobs i:nth-child(3) { background: radial-gradient(circle closest-side, var(--b3), transparent); }
+.blobs i:nth-child(4) { background: radial-gradient(circle closest-side, var(--b4), transparent); }
 a { color: var(--v); text-underline-offset: 3px; }
 a:hover { color: var(--add); }
 

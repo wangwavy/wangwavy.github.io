@@ -324,7 +324,21 @@
   }, rand(35000, 95000));
   mutter();
   // poke my portrait
-  $("#art").addEventListener("click", () => say(pick(["hey, that's my face", "ow", "stop poking me", "yes, that's really me", "made of 100% ascii"]), 2500));
+  // only counts if you actually hit a character, not the blank space around my head. the browser tells me
+  // which letter is nearest the click, then I check the click really landed on it (or the one before)
+  const onFace = (e) => {
+    const cp = document.caretPositionFromPoint?.(e.clientX, e.clientY), cr = !cp && document.caretRangeFromPoint?.(e.clientX, e.clientY);
+    const node = cp ? cp.offsetNode : cr?.startContainer, at = cp ? cp.offset : cr?.startOffset;
+    if (!node || node.nodeType !== 3 || !art.contains(node)) return false;
+    const r = document.createRange();
+    return [at, at - 1].some((i) => {
+      if (i < 0 || i >= node.length || /\s/.test(node.data[i])) return false;
+      r.setStart(node, i); r.setEnd(node, i + 1);
+      const b = r.getBoundingClientRect();
+      return e.clientX >= b.left - 1 && e.clientX <= b.right + 1 && e.clientY >= b.top - 2 && e.clientY <= b.bottom + 2;
+    });
+  };
+  art.addEventListener("click", (e) => onFace(e) && say(pick(["hey, that's my face", "ow", "stop poking me", "yes, that's really me", "made of 100% ascii"]), 2500));
   const look = (file) => { view = file; paintWhere(); };
   // prints something that didn't come from typing, like the easter eggs below
   const post = (nodes) => {
@@ -866,6 +880,49 @@ void main() {
     return { gl, set, setTex, size, draw, light };
   };
 
+  // ---------- colour blobs behind everything ----------
+  // big soft patches of my colours drifting behind the dots, so the clear glass has something to bend.
+  // they only move ~15 times a second: the window and bars redo their blur every time what's behind
+  // them changes, and the blobs move so slowly you can't tell the difference anyway
+  const blobs = (() => {
+    const layer = el("div", "blobs"); layer.setAttribute("aria-hidden", "true");
+    // which colour, size (of the screen's long side), where it hangs out, how many seconds per loop, phase
+    const B = [[1, .42, .18, .22, 61, 0], [2, .36, .82, .3, 73, 2], [3, .34, .7, .88, 89, 4], [4, .4, .22, .8, 67, 1]]
+      .map(([c, r, x, y, s, p]) => ({ c, r, x, y, s, p, n: layer.appendChild(el("i")), X: 0, Y: 0, R: 0 }));
+    document.body.prepend(layer);
+    let size = "";
+    const place = (now) => {
+      const vw = innerWidth, vh = innerHeight, m = Math.max(vw, vh), t = now / 1000, k = `${vw}x${vh}`;
+      for (const b of B) {
+        const a = t * 2 * Math.PI / b.s + b.p;
+        b.R = b.r * m; b.X = (b.x + .16 * Math.sin(a)) * vw; b.Y = (b.y + .13 * Math.cos(a * .77 + b.p)) * vh;
+        if (size !== k) b.n.style.width = b.n.style.height = `${2 * b.R}px`;
+        b.n.style.transform = `translate3d(${(b.X - b.R).toFixed(1)}px, ${(b.Y - b.R).toFixed(1)}px, 0)`;
+      }
+      size = k;
+    };
+    // the bars' bent edges look at a drawn picture of what's behind them, not the real page, so they
+    // get the blobs painted in too (ox/oy: where that picture's corner sits on screen)
+    const paint = (c, ox, oy) => {
+      const cs = getComputedStyle(document.documentElement);
+      for (const b of B) {
+        const col = cs.getPropertyValue("--b" + b.c).trim(), x = b.X - ox, y = b.Y - oy;
+        if (!col || !b.R) continue;
+        const gr = c.createRadialGradient(x, y, 0, x, y, b.R);
+        gr.addColorStop(0, col); gr.addColorStop(1, col.replace(/,\s*[\d.]+\)$/, ",0)"));
+        c.fillStyle = gr; c.fillRect(x - b.R, y - b.R, 2 * b.R, 2 * b.R);
+      }
+    };
+    const subs = [];
+    let n = 0;
+    const frame = (now) => { place(now); if (++n % 2 === 0) for (const f of subs) f(); later(); };
+    const later = () => setTimeout(() => requestAnimationFrame(frame), 66);   // rAF doesn't run in a hidden tab, so it pauses itself
+    place(calm() ? 0 : performance.now());
+    if (!calm()) later();
+    addEventListener("resize", afterFrame(() => place(calm() ? 0 : performance.now())));
+    return { paint, subs };
+  })();
+
   // the bottom bar's light and the drag lens share one canvas, sat just above the buttons.
   // Lm is how far the highlight has lifted into a lens (0 resting, 1 fully lifted)
   let Lm = 0, Lv = 0, sqx = 1, sqy = 1;
@@ -890,6 +947,7 @@ void main() {
       const c = tc.getContext("2d"), cs = getComputedStyle(document.documentElement), v = (k) => cs.getPropertyValue(k).trim();
       c.scale(dpr, dpr);
       c.fillStyle = v("--lens-bg"); c.fillRect(0, 0, W, H);
+      const fb = fxBox.getBoundingClientRect(); blobs.paint(c, fb.left, fb.top);
       c.beginPath(); c.roundRect ? c.roundRect(M + .5, M + .5, barW - 1, barH - 1, R) : c.rect(M, M, barW, barH);
       c.fillStyle = v("--lens-fill"); c.fill();
       c.lineWidth = 1; c.strokeStyle = v("--lens-rim"); c.stroke();
@@ -933,6 +991,7 @@ void main() {
     return { layout, draw, texture, light: g.light };
   };
   fx = makeFx();
+  blobs.subs.push(() => { if (fx && barW) { fx.texture(); fx.draw(true); } });
   document.fonts?.ready.then(() => { if (barW) fx?.texture(); fx?.draw(true); });
   const limits = (s) => { const hw = P.w * s / 2 + 4, hh = P.h * s / 2 + 3; return { lx: hw, hx: barW - hw, ly: hh, hy: barH - hh }; };
   const spring = (pos, vel, to, k, c, dt) => { vel += (-k * (pos - to) - c * vel) * dt; return [pos + vel * dt, vel]; };
@@ -1274,6 +1333,7 @@ void main() {
       // the top bar sits on the window, not the page, so its bent edge has to see the window's tint too.
       // with just the page colour here the edge looked darker than the bar's surroundings
       c.fillStyle = v("--lens-bg"); c.fillRect(0, 0, W, H);
+      blobs.paint(c, bx.left - E, bx.top - E);
       c.fillStyle = getComputedStyle(bar.parentElement).backgroundColor; c.fillRect(0, 0, W, H);
       c.beginPath(); c.roundRect ? c.roundRect(E + .5, E + .5, w - 1, h - 1, r) : c.rect(E, E, w, h);
       c.fillStyle = v("--lens-fill"); c.fill(); c.lineWidth = 1; c.strokeStyle = v("--lens-rim"); c.stroke();
@@ -1332,6 +1392,7 @@ void main() {
     for (const ev of ["pointerup", "pointercancel", "pointerleave"]) bar.addEventListener(ev, () => { if (to) go(0); });
     lay();
     if (window.ResizeObserver) new ResizeObserver(afterFrame(lay)).observe(bar);
+    blobs.subs.push(() => { if (!dead && w) { texture(); draw(); } });
     return { lay };
   })();
   // light and dark mode light the glass a bit differently, and the lens's picture has to be redrawn
