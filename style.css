@@ -135,6 +135,7 @@ a:hover { color: var(--add); }
 
 /* the neofetch header up top */
 .fetch { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 28px; align-items: center; margin-bottom: 18px; }
+.fetch.boot { display: none; }   /* hidden while the intro types neofetch */
 .art { margin: 0; font: inherit; font-size: 12px; line-height: 1.2; color: var(--ink); white-space: pre; }
 .panel { font-size: 14px; }
 .rule.head { font-weight: 700; }

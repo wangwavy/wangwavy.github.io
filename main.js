@@ -1247,12 +1247,39 @@ void main() {
   tick();
   document.addEventListener("visibilitychange", () => { paintWhere(); if (!document.hidden) tickLive(); });
   const [, tm, td] = today();
-  out.append(line([["Welcome! Type ", "dim"], ["help", "k"], [" and press Enter, or tap a command below.", "dim"],
+  const welcome = () => out.append(line([["Welcome! Type ", "dim"], ["help", "k"], [" and press Enter, or tap a command below.", "dim"],
     ...(bm === tm && bd === td ? [["  (it's my birthday today)", "add"]] : [])]));
   paintWhere();
   // a broken link like /#% can't be decoded, so it's just ignored instead of stopping the whole page
   const route = () => { let h = ""; try { h = decodeURIComponent(location.hash.slice(1)).toLowerCase(); } catch {} if (ROUTES.includes(h)) exec(h); };
-  route();
-  addEventListener("hashchange", route);
   if (prefers("(pointer: fine)")) input.focus({ preventScroll: true });
+
+  // first visit of the session gets a little intro: the prompt types neofetch by itself, then my header shows up.
+  // it's skipped if you've seen it already, came in on a link like /#about, or turned motion off,
+  // and any key, tap or link cuts it short so nobody has to sit through it
+  const intro = () => new Promise((done) => {
+    let seen = true;
+    try { seen = !!sessionStorage.getItem("intro"); sessionStorage.setItem("intro", "1"); } catch {}
+    if (seen || calm() || location.hash.length > 1) return done();
+    const word = "neofetch", skips = ["keydown", "pointerdown", "hashchange"];
+    let i = 0, t;
+    const finish = (e) => {
+      clearTimeout(t);
+      for (const ev of skips) removeEventListener(ev, finish, true);
+      if (e?.key === "Enter") e.preventDefault();   // don't let the skip also run a blank command
+      input.value = "";                             // a skipping keypress then types into a clean prompt
+      fetchBox.classList.remove("boot");
+      fitArt();
+      if (!e) fetchBox.animate?.([{ opacity: 0, transform: "translateY(6px)" }, {}], { duration: 350, easing: "ease-out" });
+      done();
+    };
+    const type = () => {
+      if (i < word.length) { input.value = word.slice(0, ++i); t = setTimeout(type, rand(55, 110)); }
+      else t = setTimeout(() => finish(), 280);
+    };
+    fetchBox.classList.add("boot");
+    for (const ev of skips) addEventListener(ev, finish, true);
+    t = setTimeout(type, 450);
+  });
+  intro().then(() => { welcome(); route(); addEventListener("hashchange", route); });
 }
