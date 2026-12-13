@@ -339,6 +339,9 @@
   // the tab has a mind of its own. switch away and, after a random little wait, it says something
   // to get you back. the window's title bar mutters to itself now and then while you're reading too
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
+  // for the random lines: each one remembers what it said last and never says it twice in a row
+  const noRepeat = () => { let last; return (a) => (last = pick(a.length > 1 ? a.filter((m) => m !== last) : a)); };
+  const mutterLine = noRepeat(), ouchLine = noRepeat();
   const rand = (lo, hi) => lo + Math.random() * (hi - lo);
   let asideT = 0, awayT = 0;
   const call = (msg) => { gone = msg; paintWhere(); };
@@ -379,7 +382,7 @@
   // once you're root you've found the secrets, so it stops hinting at them
   const HINTS = ["try the konami code", "there are hidden commands btw"];
   const mutter = () => setTimeout(() => {
-    if (!document.hidden && !gone && !aside) say(pick(who === "root" ? MUTTER.filter((m) => !HINTS.includes(m)) : MUTTER), 4500);
+    if (!document.hidden && !gone && !aside) say(mutterLine(who === "root" ? MUTTER.filter((m) => !HINTS.includes(m)) : MUTTER), 4500);
     mutter();
   }, rand(35000, 95000));
   mutter();
@@ -398,7 +401,8 @@
       return e.clientX >= b.left - 1 && e.clientX <= b.right + 1 && e.clientY >= b.top - 2 && e.clientY <= b.bottom + 2;
     });
   };
-  art.addEventListener("click", (e) => onFace(e) && (glitch(), say(pick(["hey, that's my face", "ow", "stop poking me", "yes, that's really me", "made of 100% ascii"]), 2500)));
+  const OUCH = ["hey, that's my face", "ow", "stop poking me", "yes, that's really me", "made of 100% ascii"];
+  art.addEventListener("click", (e) => onFace(e) && (glitch(), say(ouchLine(OUCH), 2500)));
   const look = (file) => { view = file; paintWhere(); };
   // prints something that didn't come from typing, like the easter eggs below
   const post = (nodes) => {
