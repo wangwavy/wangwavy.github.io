@@ -100,6 +100,7 @@
   const art = $("#art"), panel = $("#panel"), fetchBox = $(".fetch");
   let live = [];                             // [cell, template] pairs that get refreshed every second
   const drawFetch = () => {
+    cancelAnimationFrame(scramble);
     art.textContent = S.art.replace(/^\n+|\n+$/g, "");
     const head = rule();
     head.classList.add("head");
@@ -150,6 +151,34 @@
       if (Math.abs(size - prev) < .05) break;
       art.style.fontSize = size.toFixed(2) + "px"; prev = size;
     }
+  };
+  // my face prints in when the page opens: every character starts as a random one and they settle top
+  // to bottom, with some jitter so it doesn't read as a plain wipe. spaces stay spaces and it's monospace,
+  // so the shape and size never move and poking still works mid-way. the glyphs only reshuffle every 45ms,
+  // every frame was too flickery
+  const GLYPHS = ".:-=+*cxoO#%@";
+  let scramble = 0;
+  const printIn = () => {
+    cancelAnimationFrame(scramble);
+    const node = art.firstChild;
+    if (calm() || !node) return;
+    const txt = node.data, rows = txt.split("\n").length, DUR = 650;
+    let row = 0;
+    const at = Array.from(txt, (ch) => ch === "\n" ? (row++, 0) : ch === " " ? 0 : row / rows * DUR * .6 + Math.random() * DUR * .4);
+    let t0 = 0, last = -1;
+    const step = (now) => {
+      t0 ||= now;
+      const e = now - t0, beat = Math.floor(e / 45);
+      if (e >= DUR) { node.data = txt; return; }
+      if (beat !== last) {
+        last = beat;
+        let s = "";
+        for (let i = 0; i < txt.length; i++) s += at[i] > e ? GLYPHS[Math.random() * GLYPHS.length | 0] : txt[i];
+        node.data = s;
+      }
+      scramble = requestAnimationFrame(step);
+    };
+    scramble = requestAnimationFrame(step);
   };
   addEventListener("resize", afterFrame(fitArt));
   document.fonts?.ready.then(fitArt);
@@ -216,6 +245,7 @@
     }},
     neofetch: { desc: "show the header again", run: () => {
       drawFetch();
+      printIn();
       toTop();
       return note("Scrolled up to the header.");
     }},
@@ -1519,5 +1549,5 @@ void main() {
     for (const ev of skips) addEventListener(ev, finish, true);
     t = setTimeout(type, 450);
   });
-  intro().then(() => { welcome(); route(); addEventListener("hashchange", route); });
+  intro().then(() => { printIn(); welcome(); route(); addEventListener("hashchange", route); });
 }
