@@ -879,7 +879,8 @@ void main() {
   // the bottom bar's light and the drag lens share one canvas, sat just above the buttons.
   // Lm is how far the highlight has lifted into a lens (0 resting, 1 fully lifted)
   let Lm = 0, Lv = 0, sqx = 1, sqy = 1;
-  let drop = null;   // chrome only: the lifted lens as a real element so it bends the actual page (set up further down)
+  let drop = null;
+  const DROP_E = 14;   // chrome only: the lifted lens as a real element so it bends the actual page (set up further down)
   const makeFx = () => {
     if (solid()) return null;
     const fxBox = el("div", "glassfx"), cv = el("canvas");
@@ -925,7 +926,7 @@ void main() {
         if (drop) {
           // it stays one size (so its bend map never has to be redrawn) and gets scaled into shape instead
           const b = cv.getBoundingClientRect(), k = b.width / W || 1;   // k: how much the bar has swollen
-          drop.style.transform = `translate(${(b.left + (M + P.x) * k - LW / 2).toFixed(2)}px, ${(b.top + (M + P.y) * k - LH / 2).toFixed(2)}px) scale(${(lw * k / LW).toFixed(3)}, ${(lh * k / LH).toFixed(3)})`;
+          drop.style.transform = `translate(${(b.left + (M + P.x) * k - LW / 2 - DROP_E).toFixed(2)}px, ${(b.top + (M + P.y) * k - LH / 2 - DROP_E).toFixed(2)}px) scale(${(lw * k / LW).toFixed(3)}, ${(lh * k / LH).toFixed(3)})`;
         }
       }
       if (drop) { drop.style.opacity = la.toFixed(3); drop.style.visibility = la > 0 ? "visible" : "hidden"; }
@@ -940,7 +941,7 @@ void main() {
       LH = Math.round(bh + 34); LW = Math.round(Math.max(LH * 1.45, bw + 34));
       g.set("uBc", M + barW / 2, M + barH / 2); g.set("uBh", barW / 2, barH / 2); g.set("uBr", R);
       g.edge(barH); g.lens(LH); g.set("uSee", drop ? 1 : 0);
-      if (drop) { drop.style.width = LW + "px"; drop.style.height = LH + "px"; }
+      if (drop) { drop.style.width = LW + 2 * DROP_E + "px"; drop.style.height = LH + 2 * DROP_E + "px"; }
       g.light(); texture(); draw(true);
     };
     return { layout, draw, texture, light: g.light };
@@ -1343,9 +1344,14 @@ void main() {
     // lifted lens is a real element on top with the same bend filter, and it bends whatever's actually
     // under it: the labels, the bar's own edge, the text behind. the webgl canvas still draws its shadow
     if (fx) {
-      drop = el("div", "droplens"); drop.setAttribute("aria-hidden", "true"); document.body.append(drop);
+      // it shrinks what's under it, so it has to see a bit past its own edge. chrome only hands a backdrop
+      // filter what's inside the element's box, and anything past that came back empty, so red and green went
+      // missing at the sides and left two blue streaks. so the box is DROP_E bigger all round, and clip-path
+      // trims what you see back down to the capsule
+      drop = el("div", "droplens"); drop.setAttribute("aria-hidden", "true"); drop.append(el("i"));
+      drop.style.setProperty("--drop-e", DROP_E + "px"); document.body.append(drop);
       if (barW) fx.layout();
-      lens(drop, "lg-drop", 0, () => radiusOf(drop), ZOOM);
+      lens(drop, "lg-drop", DROP_E, () => 999, ZOOM);
     }
   }
 
