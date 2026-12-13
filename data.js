@@ -32,8 +32,8 @@ window.SITE = {
     ["Languages.Real", "English, Chinese"],
     null,
     ["Hobbies.Software", "Game Development"],
-    ["Hobbies.Physical", "Gym, Muay Thai"],
-    ["Hobbies.Creative", "Music Production"],
+    ["Hobbies.Hardware", "Building Computers"],
+    ["Hobbies.Personal", "Gym, Muay Thai, Music Production"],
     null,
     "Contact",
     "@contact",
@@ -101,8 +101,8 @@ window.SITE = {
   hobbies: [
     ["Software", "Game development"],
     ["Hacking", "Game reverse engineering & porting"],
-    ["Creative", "Music production"],
-    ["Physical", "Gym, Muay Thai"],
+    ["Hardware", "Building computers"],
+    ["Personal", "Gym, Muay Thai, music production"],
   ],
 
   // [label, what shows, link, what the CV shows if it should be different]. no link means plain text

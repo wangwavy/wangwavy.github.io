@@ -238,7 +238,7 @@
       ? hist.map((h, i) => line([[String(i + 1).padStart(3, " ") + "  ", "cc"], h]))
       : note("No history yet.") },
     clear: { desc: "clear the screen", run: () => { clearScreen(); return []; }},
-    whoami: { hidden: true, hint: "who's this", run: () => [line("Jia Wang. Student, game developer, automation tinkerer.")] },
+    whoami: { hidden: true, hint: "who's this", run: () => [line("Jia Wang. Student, game developer, AI enthusiast.")] },
     date: { hidden: true, hint: "what day it is", run: () => [line(new Date().toString())] },
     echo: { hidden: true, hint: "says it back", run: (args) => [line(args.join(" "))] },
   };
