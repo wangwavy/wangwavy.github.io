@@ -73,10 +73,10 @@ a:hover { color: var(--add); }
   --mx: 50%; --my: 0%; --hl: 0; transition: --hl .35s;
   --spot: radial-gradient(140px circle at var(--mx) var(--my), color-mix(in srgb, var(--rim-glow) calc(var(--hl) * 100%), transparent), transparent 70%);
 }
-.glass::before, .win::before, .wlight.rim { padding: 1px;
+.glass::before, .win::before, .droplens::before, .wlight.rim { padding: 1px;
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
-.glass::before, .win::before {
+.glass::before, .win::before, .droplens::before {
   content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
   background: var(--rim-grad); filter: blur(.4px);
 }
@@ -244,6 +244,13 @@ a:hover { color: var(--add); }
 /* the webgl light and drag lens for the bottom bar, in the same box as the bar's glass but above the buttons */
 .glassfx { z-index: 11; }
 .glassfx canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* chrome only: the lifted drag lens as a real element, so it bends the actual page under it.
+   main.js gives it its bend filter, size and spot. clear glass, just a rim */
+.droplens {
+  position: fixed; left: 0; top: 0; z-index: 12; pointer-events: none; visibility: hidden;
+  border-radius: 999px; will-change: transform, opacity;
+  box-shadow: inset 0 1px 2px var(--rim-hi), inset 0 -1px 2px var(--rim-lo), inset 0 0 14px var(--glow);
+}
 .thumb.lift {
   background: radial-gradient(120% 90% at 50% 0%, var(--sheen), transparent 60%), var(--lift);
   box-shadow: inset 0 1px 2px var(--rim-hi), inset 0 -1px 2px var(--rim-lo), inset 0 0 14px var(--glow), 0 8px 22px rgb(0 0 0 / .22);

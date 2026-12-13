@@ -762,7 +762,7 @@ uniform vec2 uWB, uWC; uniform float uWS;
 uniform float uLa; uniform vec2 uLc, uLh; uniform float uZoom, uThick, uDist;
 uniform sampler2D uTex; uniform vec2 uTexSize;
 uniform vec2 uLight; uniform float uShine, uGlare, uDark, uShadow;
-uniform float uBT, uBD, uBA;
+uniform float uBT, uBD, uBA, uSee;
 float rr(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
 vec2 unwarp(vec2 p) {
   if (uWS <= 0.0) return p;
@@ -803,7 +803,8 @@ vec4 lensColor(vec2 p, float d) {
   float edge = inside < uThick ? -tan(tt - ti) : 0.0;
   vec2 off = n * edge * uDist, base = uLc + (p - uLc) / uZoom;
   vec2 qr = base + off * 1.2, qg = base + off, qb = base + off * 0.8;
-  vec3 m = vec3(onBar(qr), onBar(qg), onBar(qb));
+  // over the bar itself the picture stays solid, so the real bar's edge never shows through a second time
+  vec3 m = max(vec3(onBar(qr), onBar(qg), onBar(qb)), onBar(p));
   vec3 c = vec3(texture2D(uTex, qr / uTexSize).r, texture2D(uTex, qg / uTexSize).g, texture2D(uTex, qb / uTexSize).b) * m;
   vec4 l = rimRGB(d, n, 0.3);
   return vec4(c, max(m.r, max(m.g, m.b))) * (1.0 - l.a) + l;
@@ -833,7 +834,7 @@ void main() {
     // the drop's shadow, only outside it now that you can see through the lens
     float sh = uShadow * (1.0 - smoothstep(-6.0, 12.0, lensD(p - vec2(0.0, 5.0)))) * smoothstep(-1.0, 1.0, dl) * uLa;
     o = o * (1.0 - sh) + vec4(0.0, 0.0, 0.0, sh);
-    if (dl < 1.0) {
+    if (dl < 1.0 && uSee < 0.5) {   // in chrome a real element bends the page instead (see the drop further down)
       float a = clamp(0.5 - dl * uDpr, 0.0, 1.0) * uLa;
       vec4 lc = lensColor(p, dl) * a;
       o = lc + o * (1.0 - lc.a);
@@ -904,12 +905,13 @@ void main() {
   // the bottom bar's light and the drag lens share one canvas, sat just above the buttons.
   // Lm is how far the highlight has lifted into a lens (0 resting, 1 fully lifted)
   let Lm = 0, Lv = 0, sqx = 1, sqy = 1;
+  let drop = null;   // chrome only: the lifted lens as a real element so it bends the actual page (set up further down)
   const makeFx = () => {
     if (solid()) return null;
     const fxBox = el("div", "glassfx"), cv = el("canvas");
     fxBox.setAttribute("aria-hidden", "true"); fxBox.append(cv);
     const g = glassGL(cv, () => {
-      fx = null; fxBox.remove(); document.documentElement.classList.remove("fx-chips");
+      fx = null; fxBox.remove(); document.documentElement.classList.remove("fx-chips"); drop?.remove(); drop = null;
       thumb.style.opacity = thumb.style.transition = ""; shapeOn = true; paintShape();
     });
     if (!g) return null;
@@ -947,7 +949,13 @@ void main() {
         // grows out of the resting pill into the full lens, and keeps the little squash while it moves
         const e = clamp(Lm, 0, 1.2), lw = (P.w * P.s + (LW - P.w * P.s) * e) * sqx, lh = (P.h * P.s + (LH - P.h * P.s) * e) * sqy;
         g.set("uLc", M + P.x, M + P.y); g.set("uLh", lw / 2, lh / 2);
+        if (drop) {
+          // it stays one size (so its bend map never has to be redrawn) and gets scaled into shape instead
+          const b = cv.getBoundingClientRect();
+          drop.style.transform = `translate(${(b.left + M + P.x - LW / 2).toFixed(2)}px, ${(b.top + M + P.y - LH / 2).toFixed(2)}px) scale(${(lw / LW).toFixed(3)}, ${(lh / LH).toFixed(3)})`;
+        }
       }
+      if (drop) { drop.style.opacity = la.toFixed(3); drop.style.visibility = la > 0 ? "visible" : "hidden"; }
       g.draw();
     };
     const layout = () => {
@@ -958,7 +966,8 @@ void main() {
       const bh = Math.max(...boxes.map((o) => o.h)), bw = Math.max(...boxes.map((o) => o.w));
       LH = Math.round((bh + 12) * 1.18); LW = Math.round(Math.max(LH * 1.45, bw + 22));
       g.set("uBc", M + barW / 2, M + barH / 2); g.set("uBh", barW / 2, barH / 2); g.set("uBr", R);
-      g.edge(barH); g.lens(LH);
+      g.edge(barH); g.lens(LH); g.set("uSee", drop ? 1 : 0);
+      if (drop) { drop.style.width = LW + "px"; drop.style.height = LH + "px"; }
       g.light(); texture(); draw(true);
     };
     return { layout, draw, texture, light: g.light };
@@ -1357,6 +1366,14 @@ void main() {
     };
     lens($(".bar"), "lg-bar");
     lens(shell, "lg-chips", M, () => R);
+    // the drag lens. webgl can't see the page, only a picture of the bar I draw for it, so in chrome the
+    // lifted lens is a real element on top with the same bend filter, and it bends whatever's actually
+    // under it: the labels, the bar's own edge, the text behind. the webgl canvas still draws its shadow
+    if (fx) {
+      drop = el("div", "droplens"); drop.setAttribute("aria-hidden", "true"); document.body.append(drop);
+      if (barW) fx.layout();
+      lens(drop, "lg-drop");
+    }
   }
 
   // the title bar gets the same light on its rim, and the same press lens as the bottom bar's highlight:
