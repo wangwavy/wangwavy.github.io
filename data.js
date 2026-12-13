@@ -15,13 +15,11 @@ window.SITE = {
     ["Kernel", "Diploma in Applied AI & Analytics"],
     ["GPA", "3.92", "add"],
     ["Location", "Singapore"],
-    ["OS", "Windows 11, iOS"],
-    ["IDE", "VS Code, Zed"],
-    ["Uptime", "@uptime"],     // works itself out from my birthday
+    ["IDE", "VS Code, Zed"],   // skills on the site reads this one too
   ],
   // the header on the site, a copy of my github readme minus the stats.
   // null is a blank line, a plain string starts a section. "@uptime" and "@time" fill themselves in
-  // and keep ticking. my email and contact links get added under "Contact" automatically
+  // and keep ticking, and "@contact" drops in my email and contact links
   header: [
     ["OS", "Windows 11, iOS"],
     ["Uptime", "@uptime"],
@@ -38,11 +36,9 @@ window.SITE = {
     ["Hobbies.Creative", "Music Production"],
     null,
     "Contact",
+    "@contact",
   ],
   timeZone: "Asia/Singapore",
-
-  // the CV uses the info list, not the header. these are the lines it leaves out
-  cvInfoSkip: ["OS", "Uptime"],
 
   about: [
     "I'm a Year 1 IT student with a keen interest in software development, machine learning, and AI. Through hands-on technical projects, collaborative work, and an overseas tech study trip, I've built a solid foundation in programming, problem-solving, and system design.",
@@ -69,7 +65,6 @@ window.SITE = {
   skills: [
     ["Python", 4], ["TypeScript", 3], ["SQL", 3], ["Luau", 4],
   ],
-  ide: "VS Code, Zed",
   languages: [["English", "Native"], ["Chinese", "Professional"]],
 
   // ---- projects, in the order they show ----

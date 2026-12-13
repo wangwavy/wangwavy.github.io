@@ -2,6 +2,7 @@
 // new command? add it to CMDS with a desc and a run() that returns some lines.
 {
   const S = window.SITE;
+  const own = (o, k) => Object.hasOwn(o, k);  // so typing "constructor" or "__proto__" can't reach object internals
   const $ = (s) => document.querySelector(s);
   const out = $("#out"), input = $("#cmd"), form = $("#prompt"), term = $("#term"), chips = $("#chips");
 
@@ -21,7 +22,8 @@
   const span = (text, cls) => el("span", cls, text);
   const link = (text, href, cls = "v") => {
     const a = el("a", cls, text);
-    if (/^(https:\/\/|mailto:)/.test(href) || /^[\w.-]+\.pdf$/.test(href)) a.href = href;
+    // https, mailto, or a file on my own site (like the cv). anything else stays a dead link
+    if (/^(https:\/\/|mailto:)/.test(href) || /^[\w./-]+$/.test(href) && !href.includes("..")) a.href = href;
     if (!href.startsWith("mailto:")) { a.target = "_blank"; a.rel = "noopener"; }
     return a;
   };
@@ -38,15 +40,17 @@
     for (const p of [].concat(parts)) d.append(Array.isArray(p) ? span(p[0], p[1]) : p);
     return d;
   };
+  // one grey line on its own, which is most of what the little commands say
+  const note = (text, cls = "dim") => [line([[text, cls]])];
   // ". left ........ value" with whatever I want on the left
-  const row = (left, val) => {
+  const row = (left, val, vcls = "v") => {
     const d = el("div", "kv");
-    const v = val instanceof Node ? val : span(val, "v");
+    const v = val instanceof Node ? val : span(val, vcls);
     v.classList.add("val");
     d.append(span(". ", "cc"), ...left, span("", "lead"), v);
     return d;
   };
-  const kv = (key, val, vcls = "v") => row([span(key, "k"), ":"], val instanceof Node ? val : span(val, vcls));
+  const kv = (key, val, vcls) => row([span(key, "k"), ":"], val, vcls);
   const rule = (title) => {
     const d = el("div", "rule");
     if (title) d.append(span("- " + title + " -"));
@@ -64,25 +68,22 @@
   const contactRows = (emailKey = "Email") => [
     ...(S.email ? [[emailKey, S.email, "mailto:" + S.email]] : []),
     ...S.contact,
-  ].map(([k, label, href]) => {
-    const r = kv(k, href ? link(label, href) : label);
-    r.dataset.k = k;
-    return r;
-  });
+  ].map(([k, label, href]) => kv(k, href ? link(label, href) : label));
 
   // ---------- uptime and the clock, both on singapore time ----------
   // so a visitor in another timezone still sees my age tick over on my actual birthday
-  const TZ = S.timeZone || "Asia/Singapore";
+  const TZ = S.timeZone;
+  const [by, bm, bd] = S.birthday.split("-").map(Number);
   const nowFmt = new Intl.DateTimeFormat("en-US", { timeZone: TZ, year: "numeric", month: "numeric", day: "numeric",
     hour: "numeric", minute: "numeric", second: "numeric", hourCycle: "h23" });
   const today = () => {
     const p = Object.fromEntries(nowFmt.formatToParts(new Date()).map((x) => [x.type, Number(x.value)]));
-    return [p.year, p.month, p.day, p.hour % 24, p.minute, p.second];
+    return [p.year, p.month, p.day, p.hour, p.minute, p.second];
   };
   // years, months and days, then the hours, minutes and seconds into today (counting from midnight,
   // I don't know what time I was born). minutes and seconds keep two digits so the line doesn't jiggle
   const uptime = () => {
-    const [by, bm, bd] = S.birthday.split("-").map(Number), [ty, tm, td, h, mi, sc] = today();
+    const [ty, tm, td, h, mi, sc] = today();
     let y = ty - by, m = tm - bm, d = td - bd;
     if (d < 0) { m -= 1; d += new Date(Date.UTC(ty, tm - 1, 0)).getUTCDate(); }   // borrow last month's days
     if (m < 0) { y -= 1; m += 12; }
@@ -108,7 +109,8 @@
     live = [];
     const rows = S.header.flatMap((h) => {
       if (h === null) return [blank()];
-      if (typeof h === "string") return [rule(h), ...(h === "Contact" ? contactRows("Email.Personal") : [])];
+      if (h === "@contact") return contactRows("Email.Personal");
+      if (typeof h === "string") return [rule(h)];
       const [k, v, c] = h, ticking = v.includes("@");
       const r = kv(k, ticking ? fillIn(v) : v, c || "v");
       if (ticking) live.push([r.querySelector(".val"), v]);
@@ -117,7 +119,17 @@
     panel.replaceChildren(head, ...rows);
     fitArt();
   };
-  const tickLive = () => { for (const [cell, v] of live) if (cell.isConnected) cell.textContent = fillIn(v); };
+  // when a ticking line changes length (9h to 10h, day to days) the portrait gets refitted so nothing spills
+  const tickLive = () => {
+    let grew = false;
+    for (const [cell, v] of live) {
+      if (!cell.isConnected) continue;
+      const t = fillIn(v);
+      if (t.length !== cell.textContent.length) grew = true;
+      cell.textContent = t;
+    }
+    if (grew) fitArt();
+  };
   // sizes my ascii portrait so it runs the full height of the info next to it, like on my readme.
   // a bigger portrait squeezes the info column, which can wrap lines and make it taller,
   // so it measures again a few times until the two settle. if it can't grow that tall without eating
@@ -176,7 +188,7 @@
     skills: { desc: "languages and tools", run: () => section("Skills", [
       ...S.skills.map(([k, n]) => kv(k, bar(n))),
       blank(),
-      kv("IDE", S.ide || ""),
+      kv("IDE", S.info.find(([k]) => k === "IDE")?.[1] ?? ""),
       ...S.languages.map(([k, v]) => kv(k, v)),
     ])},
     projects: { desc: "things I've built", run: () => section("Projects", S.projects.map((p) => {
@@ -193,11 +205,10 @@
     hobbies: { desc: "off the clock", run: () => section("Hobbies", S.hobbies.map(([k, v]) => kv(k, v)))},
     contact: { desc: "how to reach me", run: () => section("Contact", [
       ...contactRows(),
-      ...(S.cvFile ? [kv("CV", cmdLink("type cv to view", "cv"))] : []),
+      kv("CV", cmdLink("type cv to view", "cv")),
     ])},
     github: { desc: "live GitHub stats", run: githubStats },
     cv: { desc: "view my CV", run: () => {
-      if (!S.cvFile) return [line(["My full CV is on ", link("LinkedIn", S.contact.find((c) => c[0] === "LinkedIn")?.[2] || ""), "."])];
       const dl = link("download", S.cvFile); dl.setAttribute("download", "Jia-Wang-CV.pdf");
       const frame = el("iframe", "cvframe");
       frame.src = S.cvFile; frame.title = "Jia Wang's CV"; frame.loading = "lazy";
@@ -205,41 +216,45 @@
     }},
     neofetch: { desc: "show the header again", run: () => {
       drawFetch();
-      stopFollowing();                       // going up on purpose, so don't drag the page back down
-      scrollTo({ top: 0, behavior: calm() ? "auto" : "smooth" });
-      return [line([["Scrolled up to the header.", "dim"]])];
+      toTop();
+      return note("Scrolled up to the header.");
     }},
     ls: { desc: "list files", run: (args = []) => [line([...(args.some((a) => /^-\w*a/.test(a)) ? [[".secrets", "cc"], "  "] : []),   // ls -a shows a hidden one
       ...Object.values(FILES).flatMap((f) => [[f, f.endsWith("/") ? "v" : ""], "  "])])] },
     cat: { desc: "read a file, e.g. cat about.txt", run: (args) => {
-      if ((args[0] || "").toLowerCase() === ".secrets") return [line([["the only secret is that i don't sleep", "dim"]])];
+      if ((args[0] || "").toLowerCase() === ".secrets") return note("the only secret is that i don't sleep");
       const f = (args[0] || "").replace(/\/$/, "").replace(/\.\w+$/, "").toLowerCase();
       if (!f) return [line([["cat: name a file. Try ", "dim"], ["ls", "k"]])];
-      if (f in FILES) return CMDS[f].run([]);
-      return [line([[`cat: ${args[0]}: No such file`, "del"]])];
+      if (own(FILES, f)) return CMDS[f].run([]);
+      return note(`cat: ${args[0]}: No such file`, "del");
     }},
     open: { desc: "open a link, e.g. open github", run: (args) => {
-      const c = S.contact.find((x) => x[0].toLowerCase() === (args[0] || "").toLowerCase());
-      if (!c || !c[2]) return [line([["usage: open " + S.contact.filter((x) => x[2]).map((x) => x[0].toLowerCase()).join(" | "), "dim"]])];
+      const c = S.contact.find((x) => x[2] && x[0].toLowerCase() === (args[0] || "").toLowerCase());
+      if (!c) return note("usage: open " + OPENABLE.join(" | "));
       window.open(c[2], "_blank", "noopener");
       return [line(["Opening ", link(c[1], c[2]), " ..."])];
     }},
     history: { desc: "past commands", run: () => hist.length
       ? hist.map((h, i) => line([[String(i + 1).padStart(3, " ") + "  ", "cc"], h]))
-      : [line([["No history yet.", "dim"]])] },
-    clear: { desc: "clear the screen", run: () => { clearScreen(); return null; }},
+      : note("No history yet.") },
+    clear: { desc: "clear the screen", run: () => { clearScreen(); return []; }},
     whoami: { hidden: true, hint: "who's this", run: () => [line("Jia Wang. Student, game developer, automation tinkerer.")] },
     date: { hidden: true, hint: "what day it is", run: () => [line(new Date().toString())] },
     echo: { hidden: true, hint: "says it back", run: (args) => [line(args.join(" "))] },
   };
+  const OPENABLE = S.contact.filter((c) => c[2]).map((c) => c[0].toLowerCase());
+  // going up on purpose, so auto-scroll lets go first or it would drag the page back down
+  const toTop = () => { stopFollowing(); scrollTo({ top: 0, behavior: calm() ? "auto" : "smooth" }); };
+  // safari throws if you change the address too often, and losing the #section is no big deal
+  const setHash = (h) => { if (location.hash !== h) { try { history.replaceState(null, "", h || location.pathname + location.search); } catch {} } };
   // clear wipes the output and takes you back to plain wangwavy.github.io, scrolled to the top
   const clearScreen = () => {
     skip?.();
+    runs++;                                   // anything still loading won't land on the clean screen
     out.replaceChildren();
-    stopFollowing();
     cd("~");
-    if (location.hash) { try { history.replaceState(null, "", location.pathname + location.search); } catch {} }
-    scrollTo({ top: 0, behavior: calm() ? "auto" : "smooth" });
+    setHash("");
+    toTop();
   };
   // anything here can be opened straight from a link, like wangwavy.github.io/#projects
   const ROUTES = [...Object.keys(FILES), "github"];
@@ -281,19 +296,26 @@
   // back, the tab goes straight back to normal
   // while you're gone it keeps switching to a new line every few seconds, never the same one twice in a row
   // (browsers slow timers down in background tabs, so it may take a bit longer there)
+  // clicking into my cv's pdf viewer blurs the page too, but you haven't gone anywhere. the catch is the
+  // page hears nothing while you're in there, so it checks every couple of seconds whether you left from it
+  const inCv = () => document.activeElement?.tagName === "IFRAME";
+  const here = () => !document.hidden && document.hasFocus();
+  const later = () => setTimeout(nag, rand(2000, 9000));
+  const watch = () => { awayT = !here() ? later() : inCv() ? setTimeout(watch, 2000) : 0; };
   const nag = () => {
+    if (here()) { call(""); if (inCv()) awayT = setTimeout(watch, 2000); return; }   // came back straight into the cv
     call(pick(AWAY.filter((m) => m !== gone)));
     awayT = setTimeout(nag, rand(6000, 12000));
   };
   const away = (e) => {
     clearTimeout(awayT);
-    // clicking into my cv's pdf viewer blurs the page too, but you haven't gone anywhere
-    if (document.hidden || (e.type === "blur" && document.activeElement?.tagName !== "IFRAME")) awayT = setTimeout(nag, rand(2000, 9000));
-    else if (gone) call("");
+    if (document.hidden || (e.type === "blur" && !inCv())) awayT = later();
+    else { if (gone) call(""); if (inCv()) awayT = setTimeout(watch, 2000); }
   };
   document.addEventListener("visibilitychange", away);
   addEventListener("blur", away);
   addEventListener("focus", away);
+  if (document.hidden) away({ type: "visibilitychange" });   // opened in a background tab, so it's already away
   // once you're root you've found the secrets, so it stops hinting at them
   const HINTS = ["try the konami code", "there are hidden commands btw"];
   const mutter = () => setTimeout(() => {
@@ -316,33 +338,33 @@
     cd: { hidden: true, hint: "move around (~/projects)", run: ([to = "~"]) => {
       const t = to.replace(/^~\/?/, "").replace(/\/+$/, "");
       if (["..", "-", "/home/" + S.user].includes(t) || to === "~" || to === "~/") { cd("~"); return []; }
-      if (to.startsWith("/")) return [line([[`cd: ${to}: Permission denied. You can look around my home, not my whole computer.`, "del"]])];
+      if (to.startsWith("/")) return note(`cd: ${to}: Permission denied. You can look around my home, not my whole computer.`, "del");
       if (DIRS.includes(t.toLowerCase())) { cd("~/" + t.toLowerCase()); return [line([["Try ", "dim"], ["ls", "k"], [" or ", "dim"], [t.toLowerCase(), "k"], [".", "dim"]])]; }
       if (Object.values(FILES).includes(t.toLowerCase())) return [line([[`cd: ${to}: Not a directory. Try `, "del"], [`cat ${t}`, "k"]])];
-      return [line([[`cd: ${to}: No such file or directory`, "del"]])];
+      return note(`cd: ${to}: No such file or directory`, "del");
     }},
     pwd: { hidden: true, hint: "where you are", run: () => [line((who === "root" ? "/root" : "/home/" + S.user) + cwd.slice(1))] },
-    rm: { hidden: true, hint: "try it", run: () => [line([["nope. this site took way too many late nights to delete", "del"]])] },
+    rm: { hidden: true, hint: "try it", run: () => note("nope. this site took way too many late nights to delete", "del") },
     sudo: { hidden: true, hint: "try sudo make me a sandwich", run: (args) => who === "root"
-      ? [line([["you're already root. relax", "dim"]])]
+      ? note("you're already root. relax")
       : args[0] === "rm" ? CMDS.rm.run()
       : args.join(" ").toLowerCase() === "make me a sandwich" ? [line([["okay.", "add"]])]
-      : [line([[`${S.user} is not in the sudoers file. This incident will be reported.`, "del"]])] },
+      : note(`${S.user} is not in the sudoers file. This incident will be reported.`, "del") },
     exit: { hidden: true, hint: "stop being root", run: () => {
       if (who !== "root") return [line([["there's no exit, only ", "dim"], ["contact", "k"]])];
       who = S.user; paintWhere();
-      return [line([["logout. back to being me", "dim"]])];
+      return note("logout. back to being me");
     }},
-    make: { hidden: true, hint: "make me a sandwich", run: (args) => [line([[args.join(" ").toLowerCase() === "me a sandwich" ? "what? make it yourself" : "make: *** no rule to make that. try sudo", "dim"]])] },
+    make: { hidden: true, hint: "make me a sandwich", run: (args) => note(args.join(" ").toLowerCase() === "me a sandwich" ? "what? make it yourself" : "make: *** no rule to make that. try sudo") },
     vim: { hidden: true, hint: "good luck", run: () => [line([["you're in vim now. good luck getting out (", "dim"], [":q", "k"], [")", "dim"]])] },
-    ":q": { hidden: true, hint: "get out of vim", run: () => [line([["phew, you made it out", "dim"]])] },
-    coffee: { hidden: true, hint: "refuel", run: () => [line([["out of coffee. try again after the gym", "dim"]])] },
-    gym: { hidden: true, hint: "rest day?", run: () => [line([["it's never a rest day", "dim"]])] },
-    music: { hidden: true, hint: "now playing", run: () => [line([["now playing: something i made at 3am", "dim"]])] },
+    ":q": { hidden: true, hint: "get out of vim", run: () => note("phew, you made it out") },
+    coffee: { hidden: true, hint: "refuel", run: () => note("out of coffee. try again after the gym") },
+    gym: { hidden: true, hint: "rest day?", run: () => note("it's never a rest day") },
+    music: { hidden: true, hint: "now playing", run: () => note("now playing: something i made at 3am") },
     ping: { hidden: true, hint: "pong", run: () => [line([["pong", "add"]])] },
     hi: { hidden: true, hint: "say hi", run: () => [line([["hey! try ", "dim"], ["help", "k"]])] },
     sl: { hidden: true, hint: "typo'd ls", run: () => [line([["choo choo. you meant ", "dim"], ["ls", "k"]])] },
-    42: { hidden: true, hint: "the answer", run: () => [line([["the answer to everything. still doesn't explain my sleep schedule", "dim"]])] },
+    42: { hidden: true, hint: "the answer", run: () => note("the answer to everything. still doesn't explain my sleep schedule") },
     hack: { hidden: true, hint: "hacker mode", run: () => [
       line([["connecting to mainframe...", "dim"]]),
       line([["bypassing firewall ", "dim"], ["[##########]", "add"], [" 100%", "dim"]]),
@@ -367,16 +389,16 @@
   const win = $("#win");
   red.onclick = () => {
     if (!calm()) { win.classList.remove("shake"); void win.offsetWidth; win.classList.add("shake"); }
-    post([line([["nice try, this window doesn't close", "dim"]])]);
+    post(note("nice try, this window doesn't close"));
   };
-  yellow.onclick = () => post([line([["can't minimise a portfolio. scroll down instead?", "dim"]])]);
+  yellow.onclick = () => post(note("can't minimise a portfolio. scroll down instead?"));
   green.onclick = async () => {
     const d = document;
     try {
-      if (d.fullscreenElement) { await d.exitFullscreen(); post([line([["fullscreen off", "dim"]])]); }
-      else if (d.documentElement.requestFullscreen) { await d.documentElement.requestFullscreen(); post([line([["fullscreen on. esc or the green dot again to leave", "dim"]])]); }
+      if (d.fullscreenElement) { await d.exitFullscreen(); post(note("fullscreen off")); }
+      else if (d.documentElement.requestFullscreen) { await d.documentElement.requestFullscreen(); post(note("fullscreen on. esc or the green dot again to leave")); }
       else throw 0;
-    } catch { post([line([["your browser won't let me go fullscreen here", "dim"]])]); }
+    } catch { post(note("your browser won't let me go fullscreen here")); }
   };
   win.addEventListener("animationend", () => win.classList.remove("shake"));
 
@@ -388,24 +410,25 @@
     return fetch(url, { ...opts, signal }).then((r) => (r.ok ? r.json() : Promise.reject(r.status)));
   };
   const sane = (g) => g && ["repos", "stars", "commits", "followers", "additions", "deletions"].every((k) => Number.isFinite(g[k]));
-  // spamming github used to refetch everything every time. now a good answer is kept for 2 minutes,
-  // and a failed one isn't kept at all, so running it again really does retry
-  let ghKept = null;
-  const githubData = async () => {
-    if (ghKept && Date.now() - ghKept.at < 120000) return ghKept;
-    let g = null, repos = [];
-    try { g = await getJSON(S.githubStatsUrl || `https://raw.githubusercontent.com/${S.handle}/${S.handle}/main/card_stats.json`, { cache: "no-store" }); } catch {}
-    try {
-      repos = await getJSON(`https://api.github.com/users/${S.handle}/repos?sort=pushed&per_page=20`,
-        { headers: { Accept: "application/vnd.github+json" } });
-    } catch {}
-    const live = sane(g), got = { at: Date.now(), live, g: live ? g : S.githubSaved, recent: Array.isArray(repos) ? repos.filter((r) => !r.fork).slice(0, 5) : [] };
-    if (live) ghKept = got;
-    return got;
+  // spamming github used to refetch everything every time. now both requests go out together, a run
+  // that starts while they're still on the way just waits for the same ones, and whatever came back fine
+  // is kept for 2 minutes. a failed one isn't kept, so running it again really does retry
+  // (github only lets a visitor ask its api 60 times an hour, so this matters)
+  const keep = (load) => {
+    let kept = null, pending = null;
+    return () => {
+      if (kept && Date.now() - kept.at < 120000) return Promise.resolve(kept.v);
+      return pending ||= load().then((v) => { if (v) kept = { at: Date.now(), v }; return v; }).finally(() => { pending = null; });
+    };
   };
+  const statsNow = keep(() => getJSON(S.githubStatsUrl, { cache: "no-store" }).then((g) => (sane(g) ? g : null), () => null));
+  const reposNow = keep(() => getJSON(`https://api.github.com/users/${S.handle}/repos?sort=pushed&per_page=20`,
+    { headers: { Accept: "application/vnd.github+json" } })
+    .then((r) => (Array.isArray(r) ? r.filter((x) => !x.fork).slice(0, 5) : null), () => null));
   async function githubStats() {
     const n = (x) => Number(x || 0).toLocaleString("en");
-    const { live, g, recent } = await githubData();
+    const [fresh, recent] = await Promise.all([statsNow(), reposNow()]);
+    const live = !!fresh, g = fresh || S.githubSaved;
     const loc = el("span");
     loc.append(span(n(g.additions - g.deletions), "v"), span(" ( "), span(n(g.additions) + "++", "add"),
       span(", "), span(n(g.deletions) + "--", "del"), span(" )"));
@@ -419,7 +442,7 @@
       line([["  " + (live ? `Updated${when}.` : `Live stats didn't load, so these are from${when || " earlier"}. Run github again to retry.`), "dim"]]),
     ];
     // my most recently pushed public repos, if github's api felt like answering
-    if (recent.length) rows.push(blank(), line([["Recently pushed:", "dim"]]),
+    if (recent?.length) rows.push(blank(), line([["Recently pushed:", "dim"]]),
       ...recent.map((r) => line([["> ", "cc"],
         /^https:\/\/github\.com\//.test(r.html_url) ? link(r.name, r.html_url, "k") : span(r.name, "k"),
         ...(r.language ? [[` [${r.language}]`, "dim"]] : []),
@@ -458,17 +481,20 @@
     while (out.childElementCount > KEEP) out.firstElementChild.remove();
     followBlock(n);
   };
-  async function exec(raw, { echo = true, record = true } = {}) {
+  // every command gets a number, so one that's still loading can tell a newer one (or clear) came after it
+  let runs = 0;
+  async function exec(raw) {
     const text = raw.trim();
-    if (record && text && hist[hist.length - 1] !== text) { hist.push(text); if (hist.length > 200) hist.shift(); }
+    if (text && hist[hist.length - 1] !== text) { hist.push(text); if (hist.length > 200) hist.shift(); }
     hpos = hist.length;
     const [first = "", ...args] = text.split(/\s+/);
-    const name = ALIAS[first.toLowerCase()] || first.toLowerCase();
-    const cmd = Object.hasOwn(CMDS, name) ? CMDS[name] : null;
+    const low = first.toLowerCase(), name = own(ALIAS, low) ? ALIAS[low] : low;
+    const cmd = own(CMDS, name) ? CMDS[name] : null;
     if (cmd) mark(name === "clear" ? "" : name);
+    const me = ++runs;
 
     const blk = el("div", "blk");
-    if (echo) blk.append(line([...ps(), " ", text], "echo"));
+    blk.append(line([...ps(), " ", text]));
     addOut(blk);
     if (!text) return;
 
@@ -480,17 +506,18 @@
       const wait = line([["working", "dim"]], "spin");
       blk.append(wait);
       nudge();
-      nodes = await cmd.run(args);
+      // if a command ever breaks, say so instead of leaving the spinner going forever
+      try { nodes = await cmd.run(args); } catch { nodes = note(`${name}: something broke, try again`, "del"); }
       wait.remove();
-      if (nodes === null) return;          // that was clear
-      if (ROUTES.includes(name)) {
-        if (location.hash !== "#" + name) { try { history.replaceState(null, "", "#" + name); } catch {} }
+      if (!blk.isConnected) return;        // the screen got cleared while this was loading (or it was clear itself)
+      // only the newest command gets to move you, so a slow github can't drag you back after you've moved on
+      if (me === runs && ROUTES.includes(name)) {
+        setHash("#" + name);
         // folders move you there, files just show up in the title bar while you read them
-        const f = FILES[name] || name;
+        const f = own(FILES, name) ? FILES[name] : name;
         if (f.endsWith("/")) cd("~/" + f.slice(0, -1)); else look("~/" + f);
       }
     }
-    if (!blk.isConnected) return;          // someone cleared the screen while this was loading
     blk.append(...nodes);
     // pdf viewers are heavy, so when a new cv opens the older ones get swapped for a note
     if (blk.querySelector(".cvframe")) {
@@ -566,9 +593,10 @@
     input.value = "";
     exec(v);
   });
+  const ARGS = { cat: Object.values(FILES), open: OPENABLE };
   const completions = (parts) => parts.length === 1
     ? Object.keys(CMDS).filter((k) => !CMDS[k].hidden || who === "root")
-    : { cat: Object.values(FILES), open: S.contact.filter((c) => c[2]).map((c) => c[0].toLowerCase()) }[parts[0]] || [];
+    : own(ARGS, parts[0]) ? ARGS[parts[0]] : [];
   input.addEventListener("keydown", (e) => {
     if (e.key === "ArrowUp") { e.preventDefault(); if (hpos > 0) input.value = hist[--hpos]; }
     else if (e.key === "ArrowDown") { e.preventDefault(); hpos = Math.min(hist.length, hpos + 1); input.value = hist[hpos] || ""; }
@@ -578,7 +606,7 @@
       const last = parts[parts.length - 1];
       const hits = completions(parts).filter((p) => p.startsWith(last));
       if (hits.length === 1) { parts[parts.length - 1] = hits[0]; input.value = parts.join(" ") + (parts.length === 1 ? " " : ""); }
-      else if (hits.length > 1) addOut(line([[hits.join("   "), "dim"]]));
+      else if (hits.length > 1) post(note(hits.join("   ")));
     }
     else if (e.key === "l" && e.ctrlKey) { e.preventDefault(); clearScreen(); mark(""); }
   });
@@ -640,8 +668,10 @@
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const SVGNS = "http://www.w3.org/2000/svg";
   const svgEl = (tag, attrs = {}) => { const n = document.createElementNS(SVGNS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); return n; };
-  // the glass lives in a box a bit bigger than the bar (M px each side) so the stretch has room to go
-  const M = 40;
+  const radiusOf = (node) => parseFloat(getComputedStyle(node).borderTopLeftRadius) || 0;
+  // the glass lives in a box a bit bigger than the bar (M px each side) so the stretch has room to go.
+  // the css owns the number (--bar-m) so the two can't drift apart
+  const M = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--bar-m")) || 40;
   const glassBox = el("div", "barglass"), shell = el("div", "shell glass");
   glassBox.setAttribute("aria-hidden", "true");
   const shadow = svgEl("svg", { class: "bg-shadow" }), rim = svgEl("svg", { class: "bg-rim" });
@@ -657,13 +687,13 @@
     <path class="glowp" filter="url(#bgGlow)"/><path class="rimp"/>`;
   glassBox.append(shadow, shell, rim);
   chips.before(glassBox);
-  const paths = [...shadow.querySelectorAll("path"), ...rim.querySelectorAll("path")];
+  const shadowPaths = [...shadow.querySelectorAll("path")], rimPaths = [...rim.querySelectorAll("path")];
   // the bar's outline as a ring of points, measured once per resize. straight edges get a point every
   // 6px so a bump anywhere along them stays smooth
   let ring = [], restD = "", R = 0, SIG = 40, shapeOn = false, fx = null;
   const outline = () => {
     const W = barW, H = barH;
-    R = Math.min(parseFloat(getComputedStyle(chips).borderTopLeftRadius) || H / 2, H / 2, W / 2);
+    R = Math.min(radiusOf(chips) || H / 2, H / 2, W / 2);
     SIG = Math.max(R * 1.6, 40);
     const pts = [];
     const edge = (x0, y0, x1, y1) => { const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 6)); for (let i = 0; i < n; i++) pts.push([x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n]); };
@@ -673,7 +703,7 @@
     ring = pts;
     const a = (x, y) => `A${R},${R} 0 0 1 ${M + x},${M + y}`;
     restD = `M${M + R},${M} H${M + W - R} ${a(W, R)} V${M + H - R} ${a(W - R, H)} H${M + R} ${a(0, H - R)} V${M + R} ${a(R, 0)} Z`;
-    glassBox.style.setProperty("--bar-h", H + "px");
+    document.documentElement.style.setProperty("--bar-h", H + "px");   // both bar boxes size off this
     shapeOn = true; paintShape();
     fx?.layout();
   };
@@ -681,9 +711,12 @@
   const grab = (x, y) => { let best = ring[0], bd = Infinity; for (const p of ring) { const d = (p[0] - x) ** 2 + (p[1] - y) ** 2; if (d < bd) { bd = d; best = p; } } C.x = best[0]; C.y = best[1]; };
   const setShape = (d) => {
     const cp = `path("${d}")`;
-    shell.style.clipPath = cp; rim.style.clipPath = cp;   // the rim is clipped too, so only its inner half shows
-    for (const p of paths) p.setAttribute("d", d);
-    shadow.querySelector("mask path").setAttribute("d", d);
+    shell.style.clipPath = cp;
+    for (const p of shadowPaths) p.setAttribute("d", d);
+    // the svg rim is hidden while webgl draws it, so don't bother reshaping it then
+    if (fx) return;
+    rim.style.clipPath = cp;                 // the rim is clipped too, so only its inner half shows
+    for (const p of rimPaths) p.setAttribute("d", d);
   };
   const paintShape = () => {
     if (!ring.length) return;
@@ -807,9 +840,9 @@ void main() {
     const light = () => {
       const lightMode = document.documentElement.dataset.theme === "light";
       // light comes from the top-left. in light mode the white shine barely shows on white glass, so the
-      // dark hairline does more of the work there
+      // dark hairline does more of the work there. toned down a bit, the edges were too bright
       set("uLight", -Math.SQRT1_2, -Math.SQRT1_2);
-      set("uShine", lightMode ? .3 : .16); set("uGlare", lightMode ? 1 : .8); set("uDark", lightMode ? .22 : .5); set("uShadow", lightMode ? .13 : .3);
+      set("uShine", lightMode ? .2 : .09); set("uGlare", lightMode ? .6 : .45); set("uDark", lightMode ? .2 : .45); set("uShadow", lightMode ? .13 : .3);
     };
     // if the gpu drops the canvas (rare, low memory on phones), quietly go back to the plain glass
     canvas.addEventListener("webglcontextlost", () => { canvas.remove(); lost?.(); }, { once: true });
@@ -821,18 +854,18 @@ void main() {
   let Lm = 0, Lv = 0, sqx = 1, sqy = 1;
   const makeFx = () => {
     if (solid()) return null;
-    const fxBox = el("div", "glassfx"), cv = document.createElement("canvas");
+    const fxBox = el("div", "glassfx"), cv = el("canvas");
     fxBox.setAttribute("aria-hidden", "true"); fxBox.append(cv);
     const g = glassGL(cv, () => {
       fx = null; fxBox.remove(); document.documentElement.classList.remove("fx-chips");
-      thumb.style.opacity = ""; shapeOn = true; paintShape();
+      thumb.style.opacity = thumb.style.transition = ""; shapeOn = true; paintShape();
     });
     if (!g) return null;
     chips.after(fxBox);
     document.documentElement.classList.add("fx-chips");
     // the lens needs a picture of what's under it to bend, so I draw the bar into a hidden canvas once
     // per resize: the bar's fill and edge, and every label in the tint colour like apple's tab lens
-    const tc = document.createElement("canvas");
+    const tc = el("canvas");
     let LW = 0, LH = 0, dpr = 1, W = 0, H = 0;
     const texture = () => {
       if (!barW) return;
@@ -848,22 +881,28 @@ void main() {
       for (const o of boxes) c.fillText(o.b.textContent, M + o.x, M + o.y + .5);
       g.setTex(tc); g.set("uTexSize", W, H);
     };
-    const draw = () => {
+    // the bar's light only changes when the bar stretches or the lens moves, so most frames (like the
+    // highlight just gliding between buttons) skip the redraw. force is for a new size or theme
+    let drawn = "";
+    const draw = (force) => {
       if (!barW) return;
-      const on = Math.hypot(B.x, B.y) >= .3;
+      const on = Math.hypot(B.x, B.y) >= .3, la = P.shown ? clamp(Lm * 2.5, 0, 1) : 0;
+      const key = on ? [B.x, B.y, C.x, C.y] : [0];
+      if (la > 0) key.push(la, Lm, P.x, P.y, P.w, P.h, P.s, sqx, sqy);
+      const k = key.map((n) => n.toFixed(2)).join();
+      if (!force && k === drawn) return;
+      drawn = k;
       g.set("uWB", B.x, B.y); g.set("uWC", M + C.x, M + C.y); g.set("uWS", on ? SIG : 0);
-      const e = clamp(Lm, 0, 1.2), la = clamp(Lm * 2.5, 0, 1);
-      g.set("uLa", P.shown ? la : 0);
+      g.set("uLa", la);
       if (la > 0) {
         // grows out of the resting pill into the full lens, and keeps the little squash while it moves
-        const lw = (P.w * P.s + (LW - P.w * P.s) * e) * sqx, lh = (P.h * P.s + (LH - P.h * P.s) * e) * sqy;
+        const e = clamp(Lm, 0, 1.2), lw = (P.w * P.s + (LW - P.w * P.s) * e) * sqx, lh = (P.h * P.s + (LH - P.h * P.s) * e) * sqy;
         g.set("uLc", M + P.x, M + P.y); g.set("uLh", lw / 2, lh / 2);
       }
       g.draw();
     };
     const layout = () => {
       W = barW + 2 * M; H = barH + 2 * M;
-      fxBox.style.setProperty("--bar-h", barH + "px");
       dpr = g.size(W, H);
       // sized off one button (the bar is two rows on a phone): a bit taller than a row of the bar so it
       // pokes out top and bottom like the app store's, and a bit wider than the widest button
@@ -871,17 +910,17 @@ void main() {
       LH = Math.round((bh + 12) * 1.18); LW = Math.round(Math.max(LH * 1.45, bw + 22));
       g.set("uBc", M + barW / 2, M + barH / 2); g.set("uBh", barW / 2, barH / 2); g.set("uBr", R);
       g.set("uThick", LH * .3); g.set("uDist", LH * .42); g.set("uZoom", 1.12);
-      g.light(); texture(); draw();
+      g.light(); texture(); draw(true);
     };
     return { layout, draw, texture, light: g.light };
   };
   fx = makeFx();
-  document.fonts?.ready.then(() => { if (barW) fx?.texture(); fx?.draw(); });
+  document.fonts?.ready.then(() => { if (barW) fx?.texture(); fx?.draw(true); });
   const limits = (s) => { const hw = P.w * s / 2 + 4, hh = P.h * s / 2 + 3; return { lx: hw, hx: barW - hw, ly: hh, hy: barH - hh }; };
   const spring = (pos, vel, to, k, c, dt) => { vel += (-k * (pos - to) - c * vel) * dt; return [pos + vel * dt, vel]; };
   const kick = () => { if (!raf) { last = performance.now(); raf = requestAnimationFrame(step); } };
-  const swell = new Map();
-  let thumbWH = "";                   // last scale I gave each label, so I only touch the ones that change
+  const swell = new Map();               // last scale I gave each label, so I only touch the ones that change
+  let thumbWH = "", thumbLift = false;  // the pill's last size and fade state, so I only touch them when they change
 
   const paint = () => {
     const sp = Math.hypot(P.vx, P.vy), st = calm() ? 0 : Math.min(.22, sp / 4000);
@@ -892,8 +931,13 @@ void main() {
     thumb.style.transform = `translate(${(P.x - P.w / 2).toFixed(2)}px, ${(P.y - P.h / 2).toFixed(2)}px) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
     thumb.classList.toggle("on", P.shown);
     sqx = sx / P.s; sqy = sy / P.s;
-    // with webgl the lens takes over from the plain pill as it lifts
-    if (fx) thumb.style.opacity = P.shown ? String(1 - clamp(Lm * 2.5, 0, 1)) : "";
+    // with webgl the lens takes over from the plain pill as it lifts. the pill's css fade is switched off
+    // meanwhile, or it lags a frame behind the lens and the two outlines overlap
+    if (fx) {
+      thumb.style.opacity = P.shown ? String(1 - clamp(Lm * 2.5, 0, 1)) : "";
+      const lifting = P.shown && Lm > .001;
+      if (thumbLift !== lifting) { thumbLift = lifting; thumb.style.transition = lifting ? "none" : ""; }
+    }
     // without webgl, labels swell a little as the glass passes over them instead
     const lifted = !fx && (mode === "drag" || mode === "coast") && !calm();
     for (const o of boxes) {
@@ -1043,29 +1087,27 @@ void main() {
   const root = document.documentElement;
   const themeBtn = $("#theme");
   const systemTheme = () => (prefers("(prefers-color-scheme: light)") ? "light" : "dark");
-  const savedTheme = () => { try { const t = localStorage.getItem("theme"); return t === "light" || t === "dark" ? t : null; } catch { return null; } };
-  const shownTheme = () => root.dataset.theme || systemTheme();
-  const paintThemeBtn = () => {
-    const next = shownTheme() === "dark" ? "light" : "dark";
-    themeBtn.setAttribute("aria-label", `Switch to ${next} mode`);
-    themeBtn.title = `Switch to ${next} mode`;
-    themeBtn.dataset.mode = shownTheme();
-  };
-  const setTheme = (t) => {
+  const picked = () => { try { const t = localStorage.getItem("theme"); return t === "light" || t === "dark"; } catch { return false; } };
+  const otherTheme = () => (root.dataset.theme === "dark" ? "light" : "dark");
+  // everything that looks different per theme hangs off here: the button, and the glass light further down
+  const onTheme = [];
+  const applyTheme = (t) => {
     root.dataset.theme = t;
-    try { localStorage.setItem("theme", t); } catch {}
-    paintThemeBtn();
+    themeBtn.setAttribute("aria-label", `Switch to ${otherTheme()} mode`);
+    themeBtn.title = `Switch to ${otherTheme()} mode`;
+    themeBtn.dataset.mode = t;
+    for (const f of onTheme) f();
   };
-  root.dataset.theme ||= systemTheme();
-  themeBtn.onclick = () => setTheme(shownTheme() === "dark" ? "light" : "dark");
-  matchMedia("(prefers-color-scheme: light)").addEventListener?.("change", () => { if (!savedTheme()) { root.dataset.theme = systemTheme(); paintThemeBtn(); } });
-  paintThemeBtn();
+  const setTheme = (t) => { try { localStorage.setItem("theme", t); } catch {} applyTheme(t); };
+  themeBtn.onclick = () => setTheme(otherTheme());
+  matchMedia("(prefers-color-scheme: light)").addEventListener?.("change", () => { if (!picked()) applyTheme(systemTheme()); });
+  applyTheme(root.dataset.theme);   // index.html already picked it before the page painted
   CMDS.theme = {
     desc: "switch light / dark mode (or: theme light, theme dark)",
-    run: (args = []) => {
-      const want = args[0] === "light" || args[0] === "dark" ? args[0] : (shownTheme() === "dark" ? "light" : "dark");
+    run: ([t] = []) => {
+      const want = t === "light" || t === "dark" ? t : otherTheme();
       setTheme(want);
-      return [line([["Switched to " + want + " mode.", "dim"]])];
+      return note("Switched to " + want + " mode.");
     },
   };
 
@@ -1078,7 +1120,7 @@ void main() {
     // what made spamming commands stutter). it's two small blobs, a soft glow and a rim light, that
     // just slide around. moving them is basically free, so they follow the mouse even mid-scroll
     for (const p of panes) if (p.big) {
-      p.lights = ["soft", "rim"].map((k) => { const d = document.createElement("div"); d.className = "wlight " + k; d.setAttribute("aria-hidden", "true"); d.append(document.createElement("i")); p.g.prepend(d); return d; });
+      p.lights = ["soft", "rim"].map((k) => { const d = el("div", "wlight " + k); d.setAttribute("aria-hidden", "true"); d.append(el("i")); p.g.prepend(d); return d; });
     }
     let pt = null;
     // only touch a value when it actually changed
@@ -1114,15 +1156,13 @@ void main() {
   // the page near their rounded edges like real glass. other browsers keep the plain glass from the css.
   const lensOK = !solid() && !!navigator.userAgentData?.brands?.some((b) => /Chromium/.test(b.brand));
   if (lensOK && window.ResizeObserver) {
-    const NS = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(NS, "svg"), defs = document.createElementNS(NS, "defs");
-    svg.setAttribute("aria-hidden", "true");
+    const svg = svgEl("svg", { "aria-hidden": "true" }), defs = svgEl("defs");
     svg.style.cssText = "position:absolute;width:0;height:0;overflow:hidden";
     svg.append(defs); document.body.append(svg);
     // displacement map: red pushes sideways, green pushes up/down, strongest right at the rim
     const EDGE = Math.tan(Math.PI / 2 - Math.asin(1 / 1.4));   // the bend right at the rim, so the map tops out at 1
     const lensMap = (w, h, r, bezel, inset = 0) => {
-      const c = document.createElement("canvas"); c.width = w; c.height = h;
+      const c = el("canvas"); c.width = w; c.height = h;
       const g = c.getContext("2d"), img = g.createImageData(w, h), px = img.data;
       const hx = w / 2, hy = h / 2, ix = hx - inset, iy = hy - inset;
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -1144,7 +1184,7 @@ void main() {
     };
     // inset: how far in from the node's edge the glass shape actually starts (the bottom bar's box is
     // bigger than the bar so it has room to stretch)
-    const lens = (node, id, inset = 0, radius = () => parseFloat(getComputedStyle(node).borderTopLeftRadius) || 0) => {
+    const lens = (node, id, inset = 0, radius = () => radiusOf(node)) => {
       let last = "";
       const build = () => {
         const w = Math.round(node.offsetWidth), h = Math.round(node.offsetHeight), ih = h - 2 * inset;
@@ -1156,9 +1196,7 @@ void main() {
         // pushed a slightly different amount. that's the faint rainbow fringe right at the rim
         const split = (k, keep) => `<feDisplacementMap in="soft" in2="map" scale="${(scale * k).toFixed(1)}" xChannelSelector="R" yChannelSelector="G" result="d${keep}"/>
           <feColorMatrix in="d${keep}" type="matrix" values="${keep === "r" ? "1 0 0 0 0" : "0 0 0 0 0"}  ${keep === "g" ? "0 1 0 0 0" : "0 0 0 0 0"}  ${keep === "b" ? "0 0 1 0 0" : "0 0 0 0 0"}  0 0 0 1 0" result="${keep}"/>`;
-        const f = document.createElementNS(NS, "filter");
-        f.id = id;
-        for (const [k, v] of Object.entries({ x: 0, y: 0, width: w, height: h, filterUnits: "userSpaceOnUse", primitiveUnits: "userSpaceOnUse", "color-interpolation-filters": "sRGB" })) f.setAttribute(k, v);
+        const f = svgEl("filter", { id, x: 0, y: 0, width: w, height: h, filterUnits: "userSpaceOnUse", primitiveUnits: "userSpaceOnUse", "color-interpolation-filters": "sRGB" });
         f.innerHTML = `<feImage href="${lensMap(w, h, r, bezel, inset)}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="map"/>
           <feGaussianBlur in="SourceGraphic" stdDeviation="4" edgeMode="duplicate" result="soft"/>
           ${split(1.14, "r")}${split(1, "g")}${split(.86, "b")}
@@ -1168,10 +1206,12 @@ void main() {
         defs.append(f);
         const v = `url(#${id}) saturate(1.5) brightness(1.04)`;
         node.style.backdropFilter = v; node.style.webkitBackdropFilter = v;
-        node.classList.add("lens");
       };
       build();
-      new ResizeObserver(afterFrame(build)).observe(node);   // rebuilding mid-resize is wasted work, so once a frame max
+      // the map is drawn pixel by pixel, so dragging the window edge would redo it every frame. instead it
+      // waits till you stop resizing, and the glass keeps the last one meanwhile
+      let wait = 0;
+      new ResizeObserver(() => { clearTimeout(wait); wait = setTimeout(build, 150); }).observe(node);
     };
     lens($(".bar"), "lg-bar");
     lens(shell, "lg-chips", M, () => R);
@@ -1181,13 +1221,13 @@ void main() {
   const barFx = (() => {
     const bar = $(".bar");
     if (solid()) return null;
-    const cv = document.createElement("canvas"); cv.className = "barfx"; cv.setAttribute("aria-hidden", "true");
+    const cv = el("canvas", "barfx"); cv.setAttribute("aria-hidden", "true");
     let dead = false;
     const g = glassGL(cv, () => { dead = true; root.classList.remove("fx-bar"); });
     if (!g) return null;
     bar.append(cv); root.classList.add("fx-bar");
     const lay = () => {
-      const w = bar.offsetWidth, h = bar.offsetHeight, r = Math.min(parseFloat(getComputedStyle(bar).borderTopLeftRadius) || 0, h / 2);
+      const w = bar.offsetWidth, h = bar.offsetHeight, r = Math.min(radiusOf(bar), h / 2);
       if (dead || !w || !h) return;
       g.size(w, h, 3); g.set("uBc", w / 2, h / 2); g.set("uBh", w / 2, h / 2); g.set("uBr", r); g.light(); g.draw();
     };
@@ -1196,20 +1236,22 @@ void main() {
     return { lay };
   })();
   // light and dark mode light the glass a bit differently, and the lens's picture has to be redrawn
-  new MutationObserver(() => { barFx?.lay(); if (fx) { fx.light(); fx.texture(); fx.draw(); } }).observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+  onTheme.push(() => { barFx?.lay(); if (fx) { fx.light(); fx.texture(); fx.draw(true); } });
 
   // ---------- start ----------
   drawFetch();
   // tick right on the second (a plain setInterval slowly drifts off it, so I re-aim every time).
   // background tabs get their timers slowed down, so catch up when the tab comes back too
-  const tick = () => { tickLive(); setTimeout(tick, 1000 - (Date.now() % 1000) + 5); };
-  setTimeout(tick, 1000 - (Date.now() % 1000) + 5);
+  // nobody sees a hidden tab, so it skips the work there and catches up the moment you're back
+  const tick = () => setTimeout(() => { if (!document.hidden) tickLive(); tick(); }, 1000 - (Date.now() % 1000) + 5);
+  tick();
   document.addEventListener("visibilitychange", () => { paintWhere(); if (!document.hidden) tickLive(); });
-  const [, bm, bd] = S.birthday.split("-").map(Number), [, tm, td] = today();
+  const [, tm, td] = today();
   out.append(line([["Welcome! Type ", "dim"], ["help", "k"], [" and press Enter, or tap a command below.", "dim"],
     ...(bm === tm && bd === td ? [["  (it's my birthday today)", "add"]] : [])]));
   paintWhere();
-  const route = () => { const h = decodeURIComponent(location.hash.slice(1)).toLowerCase(); if (ROUTES.includes(h)) exec(h); };
+  // a broken link like /#% can't be decoded, so it's just ignored instead of stopping the whole page
+  const route = () => { let h = ""; try { h = decodeURIComponent(location.hash.slice(1)).toLowerCase(); } catch {} if (ROUTES.includes(h)) exec(h); };
   route();
   addEventListener("hashchange", route);
   if (prefers("(pointer: fine)")) input.focus({ preventScroll: true });

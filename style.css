@@ -14,6 +14,9 @@
   --glow: rgb(255 255 255 / .045); --sheen: rgb(255 255 255 / .05); --lift: rgb(255 255 255 / .13); --hover: rgb(255 255 255 / .09); --rim-glow: rgb(255 255 255 / .6);
   /* what the drag lens sees under it: the page, the bar's fill and the bar's edge */
   --lens-bg: #0d1117; --lens-fill: #20262e; --lens-rim: rgb(255 255 255 / .16);
+  /* the bottom bar: how wide it is, where it floats, and how much room its glass gets to stretch into */
+  --bar-w: min(1040px, 100vw - 24px); --bar-bottom: calc(12px + env(safe-area-inset-bottom)); --bar-m: 40px;
+  --rim-grad: linear-gradient(135deg, var(--rim-hi), transparent 22%, transparent 74%, var(--rim-mid));
 }
 :root[data-theme=light] {
   color-scheme: light;
@@ -58,39 +61,36 @@ a:hover { color: var(--add); }
     inset 0 1px 2px var(--rim-mid), inset 0 -1px 2px var(--rim-lo),
     inset 0 0 16px var(--glow), 0 8px 30px rgb(0 0 0 / .26), 0 1px 2px rgb(0 0 0 / .12);
 }
-/* the rim: brightest on the top-left curve, gone along the straight sides.
-   with a mouse it also lights up near the cursor, and a soft glow follows it around. */
+/* the rim: brightest on the top-left curve, gone along the straight sides. it's a 1px ring, cut out with a mask.
+   on the bars, a mouse also lights it up near the cursor (--spot) and a soft glow follows it around */
 @property --hl { syntax: "<number>"; inherits: true; initial-value: 0; }
-.glass, .win { --mx: 50%; --my: 0%; --hl: 0; transition: --hl .35s; }
-.glass::before, .win::before {
-  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; padding: 1px; pointer-events: none;
-  background:
-    radial-gradient(140px circle at var(--mx) var(--my), color-mix(in srgb, var(--rim-glow) calc(var(--hl) * 100%), transparent), transparent 70%),
-    linear-gradient(135deg, var(--rim-hi), transparent 22%, transparent 74%, var(--rim-mid));
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-  filter: blur(.4px);
+.glass {
+  --mx: 50%; --my: 0%; --hl: 0; transition: --hl .35s;
+  --spot: radial-gradient(140px circle at var(--mx) var(--my), color-mix(in srgb, var(--rim-glow) calc(var(--hl) * 100%), transparent), transparent 70%);
 }
-.glass::after, .win::after {
+.glass::before, .win::before, .wlight.rim { padding: 1px;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+.glass::before, .win::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
+  background: var(--rim-grad); filter: blur(.4px);
+}
+.glass::before { background: var(--spot), var(--rim-grad); }
+.glass::after {
   content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
   background:
     radial-gradient(220px circle at var(--mx) var(--my), color-mix(in srgb, var(--hover) calc(var(--hl) * 100%), transparent), transparent 70%),
     linear-gradient(180deg, var(--sheen), transparent 50%);
 }
 /* when webgl draws the rim light (main.js), the css rim steps aside and only the mouse glow stays */
-.fx-bar .bar::before {
-  background: radial-gradient(140px circle at var(--mx) var(--my), color-mix(in srgb, var(--rim-glow) calc(var(--hl) * 100%), transparent), transparent 70%);
-}
+.fx-bar .bar::before { background: var(--spot); }
 .barfx { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; border-radius: inherit; }
 /* the main window's mouse light lives on two small layers that just slide around (main.js), not in a
    gradient painted across the whole window. repainting that huge gradient is why the light used to sit
-   still while the window grew or scrolled, then jump back to the mouse */
-.win::before { background: linear-gradient(135deg, var(--rim-hi), transparent 22%, transparent 74%, var(--rim-mid)); }
-.win::after { display: none; }
+   still while the window grew or scrolled, then jump back to the mouse.
+   both clip to the window: the light can sit below it when your mouse is on the bottom bar, and without
+   the clip that alone made the page tall enough to show a scrollbar */
 .wlight { position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; overflow: clip; opacity: 0; transition: opacity .35s; }
-.wlight.rim { padding: 1px; overflow: visible;
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
 .wlight i { position: absolute; left: 0; top: 0; border-radius: 50%; will-change: transform; }
 .wlight.soft i { width: 640px; height: 640px; margin: -320px 0 0 -320px;
   background: radial-gradient(circle closest-side, color-mix(in srgb, var(--hover) 70%, transparent), transparent 70%); }
@@ -114,9 +114,8 @@ a:hover { color: var(--add); }
   color: var(--dim);
 }
 .dots { display: flex; gap: 8px; }
-.dots i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; }
+.dots i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; cursor: pointer; }   /* they do things, try them */
 .dots i:nth-child(2) { background: #febc2e; } .dots i:nth-child(3) { background: #28c840; }
-.dots i { cursor: pointer; }   /* they do things, try them */
 .win.shake { animation: shake .4s; }
 @keyframes shake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
 .title { flex: 1; text-align: center; }
@@ -160,12 +159,10 @@ a:hover { color: var(--add); }
 .blank { color: var(--cc); }
 
 /* command output */
-#out { white-space: normal; }
 /* blocks scrolled out of view skip drawing until you scroll back, so a long session stays smooth */
 .blk { margin: 0 0 14px; content-visibility: auto; contain-intrinsic-size: auto 160px; }
 .cvframe { display: block; width: 100%; max-width: 900px; height: min(80vh, 1100px); margin: 10px 0 4px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
 .ln { white-space: pre-wrap; overflow-wrap: anywhere; }
-.echo { color: var(--ink); }
 .indent { padding-left: 4ch; text-indent: -2ch; }
 .para { padding-left: 2ch; max-width: 78ch; margin: .2em 0 .6em; }
 .proj { margin: .5em 0 .8em; }
@@ -192,8 +189,7 @@ a:hover { color: var(--add); }
 /* bottom bar: one floating glass capsule, every button gets the same width */
 .chips {
   position: fixed; z-index: 10; left: 50%; transform: translateX(-50%);
-  bottom: calc(12px + env(safe-area-inset-bottom));
-  width: min(1040px, calc(100vw - 24px));
+  bottom: var(--bar-bottom); width: var(--bar-w);
   display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 2px;
   padding: 6px; border-radius: 32px;
   touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
@@ -222,10 +218,10 @@ a:hover { color: var(--add); }
 .thumb.on { opacity: 1; }
 /* the bar's glass is drawn behind the buttons as one shape (main.js shapes it), in a box a bit bigger
    than the bar so it has room to stretch when you pull the highlight out */
-.barglass {
-  --m: 40px; position: fixed; z-index: 10; pointer-events: none; left: 50%; transform: translateX(-50%);
-  bottom: calc(12px + env(safe-area-inset-bottom) - var(--m));
-  width: calc(min(1040px, 100vw - 24px) + 2 * var(--m)); height: calc(var(--bar-h, 56px) + 2 * var(--m));
+.barglass, .glassfx {
+  position: fixed; z-index: 10; pointer-events: none; left: 50%; transform: translateX(-50%);
+  bottom: calc(var(--bar-bottom) - var(--bar-m));
+  width: calc(var(--bar-w) + 2 * var(--bar-m)); height: calc(var(--bar-h, 56px) + 2 * var(--bar-m));
 }
 .barglass > * { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; }
 .shell.glass { position: absolute; box-shadow: none; border-radius: 0; }
@@ -236,11 +232,7 @@ a:hover { color: var(--add); }
 .bg-rim .rimp { stroke: url(#bgRim); stroke-width: 2.4; }
 .fx-chips .bg-rim { display: none; }
 /* the webgl light and drag lens for the bottom bar, in the same box as the bar's glass but above the buttons */
-.glassfx {
-  --m: 40px; position: fixed; z-index: 11; pointer-events: none; left: 50%; transform: translateX(-50%);
-  bottom: calc(12px + env(safe-area-inset-bottom) - var(--m));
-  width: calc(min(1040px, 100vw - 24px) + 2 * var(--m)); height: calc(var(--bar-h, 56px) + 2 * var(--m));
-}
+.glassfx { z-index: 11; }
 .glassfx canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .thumb.lift {
   background: radial-gradient(120% 90% at 50% 0%, var(--sheen), transparent 60%), var(--lift);
@@ -261,15 +253,15 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--add); outline-o
   .proj .desc { padding-left: 2ch; }
   .chips { grid-template-columns: repeat(5, minmax(0, 1fr)); border-radius: 28px; }
   .chips button, .thumb { border-radius: 22px; }
-  .chips button { font-size: 12px; min-height: 44px; padding: 0 2px; }
+  .chips button { font-size: 12px; padding: 0 2px; }
   .mode { width: 44px; height: 44px; }
   .edge { height: calc(150px + env(safe-area-inset-bottom)); }
   .foot { padding-bottom: calc(140px + env(safe-area-inset-bottom)); }
 }
 /* accessibility settings. apple says to test these, so I did */
 @media (prefers-reduced-transparency: reduce) {
-  .glass, .win, .glass.lens { background: var(--surface) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
-  .glass::after, .win::after { display: none; }
+  .glass, .win { background: var(--surface) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+  .glass::after { display: none; }
   .thumb, .thumb.lift { background: var(--fill-on); box-shadow: none; }
   body::before { display: none; }
   .edge { display: none; }
@@ -281,7 +273,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--add); outline-o
 /* increase contrast: solid fills and a proper 1px border instead of the faint rim */
 @media (prefers-contrast: more) {
   .glass, .win { background: var(--surface); box-shadow: inset 0 0 0 1px var(--dim), 0 8px 30px rgb(0 0 0 / .3); }
-  .glass::before, .win::before, .glass::after, .win::after { display: none; }
+  .glass::before, .win::before, .glass::after { display: none; }
   :root { --cc: var(--dim); }
 }
 @media (prefers-reduced-motion: reduce) {

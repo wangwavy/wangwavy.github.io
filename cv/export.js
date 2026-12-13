@@ -9,9 +9,8 @@ const sandbox = { window: {} };
 vm.runInNewContext(fs.readFileSync(path.join(root, "data.js"), "utf8"), sandbox);
 const S = sandbox.window.SITE;
 
-const skip = new Set(S.cvInfoSkip || []);
 const cv = {
-  info: S.info.filter(([k, v]) => !skip.has(k) && v !== "@uptime").map(([k, v, c]) => ({ k, v, green: c === "add" })),
+  info: S.info.map(([k, v, c]) => ({ k, v, green: c === "add" })),
   contact: S.contact.map(([k, shown, , onCV]) => ({ k, v: onCV || shown })),   // paper can't click, so discord shows just my handle
   skills: S.skills.map(([k, n]) => ({ k, n })),
   profile: S.about.join(" "),
