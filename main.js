@@ -729,7 +729,7 @@
   const P = { x: 0, y: 0, vx: 0, vy: 0, s: 1, vs: 0, w: 0, h: 0, shown: false };
   const LIFT = 1.1;                          // how much it swells when picked up
   let mode = "rest";                         // rest | press | drag | coast | land
-  let current = null, goal = null, finger = null, onLand = null, raf = 0, last = 0;
+  let current = null, goal = null, finger = null, onLand = null, raf = 0, last = 0, over = null;
   const isClear = (b) => b?.dataset.cmd === "clear";
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const SVGNS = "http://www.w3.org/2000/svg";
@@ -1103,6 +1103,10 @@ void main() {
     [Bx, Bvx] = spring(Bx, Bvx, bTo, 260, 22, dt);
     const lTo = fx && (mode === "press" || mode === "drag" || mode === "coast") ? 1 : 0;
     [Lm, Lv] = spring(Lm, Lv, lTo, 420, 30, dt); if (Lm < 0) Lm = Lv = 0;
+    // a tick each time the lens slides over another button, dragged or flicked
+    const on = mode === "drag" || mode === "coast" ? nearest(P.x, P.y) : null;
+    if (on && over && on !== over) sfx("move");
+    over = on;
     paint(); fx?.draw();
     // stop the loop once it's settled (also while a finger is just resting on a button)
     const o = goal && box(goal);
@@ -1142,7 +1146,7 @@ void main() {
     const p = local(e), b = nearest(p.x, p.y);
     if (!b) return;
     chips.setPointerCapture?.(e.pointerId);
-    press = { id: e.pointerId, cx0: e.clientX, cy0: e.clientY, moved: false, over: b, hist: [{ ...p, t: performance.now() }] };
+    press = { id: e.pointerId, cx0: e.clientX, cy0: e.clientY, moved: false, hist: [{ ...p, t: performance.now() }] };
     if (calm() || isClear(b)) return;        // pressing clear leaves the glass alone
     // a press glides it gently to that button and swells it a bit; dragging takes over once you move
     onLand = null;
@@ -1159,12 +1163,9 @@ void main() {
       press.moved = true;
       if (calm()) return;
       if (!P.shown) { jump(nearest(p.x, p.y)); P.s = .9; P.shown = true; }
-      mode = "drag"; thumb.classList.add("lift");
+      mode = "drag"; thumb.classList.add("lift"); sfx("lift");
     }
-    if (!press.moved) return;
-    const over = nearest(p.x, p.y);   // a tick each time your finger slides onto another button
-    if (over && over !== press.over) { press.over = over; sfx("move"); }
-    if (!calm()) { finger = { ...p, cx: e.clientX }; kick(); }
+    if (press.moved && !calm()) { finger = { ...p, cx: e.clientX }; kick(); }
   });
   const release = (go) => (e) => {
     if (!press || e.pointerId !== press.id) return;
