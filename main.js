@@ -1598,7 +1598,7 @@ void main() {
       done();
     };
     const type = () => {
-      if (i < word.length) { input.value = word.slice(0, ++i); t = setTimeout(type, rand(55, 110)); }
+      if (i < word.length) { input.value = word.slice(0, ++i); sfx("key"); t = setTimeout(type, rand(55, 110)); }
       else t = setTimeout(() => finish(), 280);
     };
     fetchBox.classList.add("boot");
