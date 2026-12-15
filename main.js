@@ -610,7 +610,6 @@
     const total = texts.reduce((s, t) => s + t[1].length, 0);
     if (!total) return Promise.resolve();
     for (const [t] of texts) t.data = "";
-    if (total > 80) sfx("print");   // a faint whir under anything longer than a line
     const per = Math.max(2, Math.ceil(total / 42));   // 42 frames, roughly 0.7s
     let i = 0;
     return new Promise((done) => {
