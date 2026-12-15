@@ -253,10 +253,10 @@
     }},
     neofetch: { desc: "show the header again", run: () => {
       drawFetch();
-      printIn();
+      printIn(); sfx("fall");
       toTop();
       return note("Scrolled up to the header.");
-    }},
+    }, ownSound: true },
     ls: { desc: "list files", run: (args = []) => [line([...(args.some((a) => /^-\w*a/.test(a)) ? [[".secrets", "cc"], "  "] : []),   // ls -a shows a hidden one
       ...Object.values(FILES).flatMap((f) => [[f, f.endsWith("/") ? "v" : ""], "  "])])] },
     cat: { desc: "read a file, e.g. cat about.txt", run: (args) => {

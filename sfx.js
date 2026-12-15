@@ -91,11 +91,17 @@ window.SFX = (() => {
       [523.3, 659.3, 784, 1046.5].forEach((f, i) => pluck(f, .05 + i * .085, .09, i === 3 ? 1.2 : .5, 3400));
       tone({ f: 2093, at: .32, d: 1.2, g: .025, wet: .9 }); tone({ f: 2093 * 1.004, at: .32, d: 1.2, g: .02, wet: .9 });
     },
-    // sound coming on: a warm swell that blooms open, with a soft note on top
-    boot: () => {
-      air({ d: 1.4, g: .035, from: 600, to: 5000, a: .6 });
-      [130.8, 196, 261.6, 329.6].forEach((f, i) => { tone({ f, type: "triangle", a: .5, d: 1.8, g: .05, lp: 900 + i * 200, wet: .8 }); tone({ f: f * 1.003, type: "triangle", a: .5, d: 1.8, g: .035, lp: 900, wet: .8 }); });
-      pluck(1046.5, .55, .06, 1.4, 3000);
+    // neofetch: my face dropping in like a pile of puzzle pieces. little wooden clacks that land top to
+    // bottom with the rows, thick in the middle and thinning out, then one soft thunk as it all settles
+    fall: () => {
+      const notes = [587, 659, 740, 880, 988, 1175];
+      for (let i = 0; i < 24; i++) {
+        const at = (i / 24) * .58 + Math.random() * .06, f = jitter(notes[Math.floor(Math.random() * notes.length)], .03);
+        tone({ f, to: f * .72, type: "triangle", at, a: .002, d: jitter(.045, .3), g: .06 + Math.random() * .06, lp: 2600, wet: .18 });
+        air({ at, d: .018, g: .025, from: 4200, to: 3000, a: .001 });   // the click of the edge hitting
+      }
+      tone({ f: 190, to: 120, at: .68, d: .2, g: .14, lp: 700, wet: .3 });
+      air({ at: .68, d: .12, g: .02, from: 1800, to: 700, a: .01 });
     },
   };
   // real samples, fetched the first time each one plays
@@ -123,7 +129,7 @@ window.SFX = (() => {
       if (!v) play("off");
       on = !!v;
       try { localStorage.setItem("sound", on ? "on" : "off"); } catch {}
-      if (on) play("boot");
+      if (on) play("on");
     },
   };
 })();
