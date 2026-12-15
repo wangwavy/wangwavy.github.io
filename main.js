@@ -10,6 +10,7 @@
   const prefers = (q) => matchMedia(q).matches;
   const calm = () => prefers("(prefers-reduced-motion: reduce)");
   const solid = () => prefers("(prefers-reduced-transparency: reduce)");
+  const sfx = (name) => window.SFX?.play(name);   // sfx.js. stays quiet unless you've turned sound on
   const afterFrame = (fn) => { let q = 0; return () => { if (!q) q = requestAnimationFrame(() => { q = 0; fn(); }); }; };
 
   // ---------- small DOM helpers (everything goes in as text, never HTML) ----------
@@ -387,7 +388,7 @@
     });
   };
   const OUCH = ["hey, that's my face", "ow", "stop poking me", "yes, that's really me", "made of 100% ascii"];
-  art.addEventListener("click", (e) => onFace(e) && (glitch(), say(ouchLine(OUCH), 2500)));
+  art.addEventListener("click", (e) => onFace(e) && (glitch(), sfx("poke"), say(ouchLine(OUCH), 2500)));
   const look = (file) => { view = file; paintWhere(); };
   // prints something that didn't come from typing, like the easter eggs below
   const post = (nodes) => {
@@ -444,7 +445,7 @@
     if (kpos < KONAMI.length) return;
     kpos = 0;
     if (who === "root") return;
-    who = "root"; paintWhere();
+    who = "root"; paintWhere(); sfx("egg");
     post([line([["konami code accepted. you're root now, don't break anything (", "add"], ["exit", "k"], [" to go back)", "add"]])]);
   });
   // the traffic lights do something too
@@ -452,16 +453,17 @@
   const win = $("#win");
   red.onclick = () => {
     if (!calm()) { win.classList.remove("shake"); void win.offsetWidth; win.classList.add("shake"); }
+    sfx("nope");
     post(note("nice try, this window doesn't close"));
   };
-  yellow.onclick = () => post(note("can't minimise a portfolio. scroll down instead?"));
+  yellow.onclick = () => { sfx("nope"); post(note("can't minimise a portfolio. scroll down instead?")); };
   green.onclick = async () => {
     const d = document;
     try {
-      if (d.fullscreenElement) { await d.exitFullscreen(); post(note("fullscreen off")); }
-      else if (d.documentElement.requestFullscreen) { await d.documentElement.requestFullscreen(); post(note("fullscreen on. esc or the green dot again to leave")); }
+      if (d.fullscreenElement) { await d.exitFullscreen(); sfx("off"); post(note("fullscreen off")); }
+      else if (d.documentElement.requestFullscreen) { await d.documentElement.requestFullscreen(); sfx("on"); post(note("fullscreen on. esc or the green dot again to leave")); }
       else throw 0;
-    } catch { post(note("your browser won't let me go fullscreen here")); }
+    } catch { sfx("nope"); post(note("your browser won't let me go fullscreen here")); }
   };
   win.addEventListener("animationend", () => win.classList.remove("shake"));
 
@@ -560,6 +562,7 @@
     blk.append(line([...ps(), " ", text]));
     addOut(blk);
     if (!text) return;
+    if (!cmd?.ownSound) sfx(!cmd ? "nope" : name === "clear" ? "back" : "pick");
 
     let nodes;
     if (!cmd) {
@@ -671,8 +674,10 @@
       if (hits.length === 1) { parts[parts.length - 1] = hits[0]; input.value = parts.join(" ") + (parts.length === 1 ? " " : ""); }
       else if (hits.length > 1) post(note(hits.join("   ")));
     }
-    else if (e.key === "l" && e.ctrlKey) { e.preventDefault(); clearScreen(); mark(""); }
+    else if (e.key === "l" && e.ctrlKey) { e.preventDefault(); clearScreen(); mark(""); sfx("back"); }
   });
+  // only real typing fires this. the buttons and the intro fill the prompt from code, so they stay quiet
+  input.addEventListener("input", (e) => e.inputType && sfx(e.inputType.startsWith("delete") ? "backspace" : "key"));
   // click anywhere in the terminal to start typing (but not on links, buttons or while selecting text)
   term.addEventListener("click", (e) => {
     if (e.target.closest("a, button, iframe") || String(getSelection()) || !prefers("(pointer: fine)")) return;
@@ -691,6 +696,7 @@
     b.type = "button";
     b.dataset.cmd = c;
     b.onclick = () => typeAndRun(c);         // keyboard + screen readers land here
+    b.addEventListener("pointerenter", (e) => e.pointerType === "mouse" && !press && sfx("move"));
     chips.append(b);
     return b;
   });
@@ -1136,7 +1142,7 @@ void main() {
     const p = local(e), b = nearest(p.x, p.y);
     if (!b) return;
     chips.setPointerCapture?.(e.pointerId);
-    press = { id: e.pointerId, cx0: e.clientX, cy0: e.clientY, moved: false, hist: [{ ...p, t: performance.now() }] };
+    press = { id: e.pointerId, cx0: e.clientX, cy0: e.clientY, moved: false, over: b, hist: [{ ...p, t: performance.now() }] };
     if (calm() || isClear(b)) return;        // pressing clear leaves the glass alone
     // a press glides it gently to that button and swells it a bit; dragging takes over once you move
     onLand = null;
@@ -1155,7 +1161,10 @@ void main() {
       if (!P.shown) { jump(nearest(p.x, p.y)); P.s = .9; P.shown = true; }
       mode = "drag"; thumb.classList.add("lift");
     }
-    if (press.moved && !calm()) { finger = { ...p, cx: e.clientX }; kick(); }
+    if (!press.moved) return;
+    const over = nearest(p.x, p.y);   // a tick each time your finger slides onto another button
+    if (over && over !== press.over) { press.over = over; sfx("move"); }
+    if (!calm()) { finger = { ...p, cx: e.clientX }; kick(); }
   });
   const release = (go) => (e) => {
     if (!press || e.pointerId !== press.id) return;
@@ -1197,7 +1206,7 @@ void main() {
     for (const f of onTheme) f();
   };
   const setTheme = (t) => { try { localStorage.setItem("theme", t); } catch {} applyTheme(t); };
-  themeBtn.onclick = () => setTheme(otherTheme());
+  themeBtn.onclick = () => { setTheme(otherTheme()); sfx(root.dataset.theme === "light" ? "on" : "off"); };
   matchMedia("(prefers-color-scheme: light)").addEventListener?.("change", () => { if (!picked()) applyTheme(systemTheme()); });
   applyTheme(root.dataset.theme);   // index.html already picked it before the page painted
   CMDS.theme = {
@@ -1205,8 +1214,34 @@ void main() {
     run: ([t] = []) => {
       const want = t === "light" || t === "dark" ? t : otherTheme();
       setTheme(want);
+      sfx(want === "light" ? "on" : "off");
       return note("Switched to " + want + " mode.");
     },
+    ownSound: true,
+  };
+
+  // ---------- sound ----------
+  // off till you ask. the speaker button and `sound` both flip it, and it remembers
+  const soundBtn = $("#sound");
+  const showSound = () => {
+    const on = !!window.SFX?.on;
+    soundBtn.dataset.mode = on ? "on" : "off";
+    soundBtn.setAttribute("aria-pressed", on);
+    soundBtn.setAttribute("aria-label", `Turn sound ${on ? "off" : "on"}`);
+    soundBtn.title = `Turn sound ${on ? "off" : "on"}`;
+  };
+  const setSound = (v) => { window.SFX?.set(v); showSound(); };
+  if (!window.SFX) soundBtn.hidden = true;   // sfx.js didn't load, so there's nothing to switch
+  soundBtn.onclick = () => setSound(!window.SFX?.on);
+  showSound();
+  CMDS.sound = {
+    desc: "ui sounds on / off (or: sound on, sound off)",
+    run: ([v] = []) => {
+      if (!window.SFX) return note("sound didn't load, try a refresh", "del");
+      setSound(v === "on" || v === "off" ? v === "on" : !window.SFX.on);
+      return note(window.SFX.on ? "Sound on. Tap the speaker or type sound to turn it off." : "Sound off.");
+    },
+    ownSound: true,
   };
 
   // ---------- mouse glow ----------
@@ -1472,8 +1507,8 @@ void main() {
       const t = bar.querySelector(".title"), ts = getComputedStyle(t), to = at(t);
       c.font = `${ts.fontWeight} ${ts.fontSize} ${ts.fontFamily}`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = ts.color;
       c.fillText(t.textContent, to.x + to.w / 2, to.y + to.h / 2 + .5, to.w);
-      const svg = [...bar.querySelectorAll(".mode svg")].find((n) => getComputedStyle(n).display !== "none");
-      if (svg) {
+      for (const svg of bar.querySelectorAll(".mode svg")) {
+        if (getComputedStyle(svg).display === "none") continue;
         const o = at(svg);
         c.save(); c.translate(o.x, o.y); c.scale(o.w / 24, o.h / 24);
         c.strokeStyle = c.fillStyle = getComputedStyle(svg).color; c.lineWidth = 1.8; c.lineCap = c.lineJoin = "round";
@@ -1513,7 +1548,7 @@ void main() {
       if (dead || calm() || !hit || !w) return;
       const bx = bar.getBoundingClientRect(), b = hit.getBoundingClientRect();
       D.x = E + b.left - bx.left + b.width / 2; D.y = E + b.top - bx.top + b.height / 2; D.w = b.width; D.h = b.height;
-      // a dot gets a round drop, the theme button a capsule, both standing a little taller than the bar
+      // a dot gets a round drop, a button a capsule, both standing a little taller than the bar
       D.LH = Math.round(Math.min(h + 2 * E - 4, (b.height + 12) * 1.18)); D.LW = hit.matches(".dots i") ? D.LH : Math.round(Math.max(D.LH * 1.45, b.width + 22));
       g.lens(D.LH); texture(); go(1);
     });

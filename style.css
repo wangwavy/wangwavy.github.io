@@ -127,8 +127,11 @@ a:hover { color: var(--add); }
 .dots i:nth-child(2) { background: #febc2e; } .dots i:nth-child(3) { background: #28c840; }
 .win.shake { animation: shake .4s; }
 @keyframes shake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
-.title { flex: 1; text-align: center; }
-/* sun/moon button. no glass of its own, it just sits on the title bar's */
+/* the dots get as much room as the two buttons on the right, so the title stays dead centre */
+.dots, .tools { flex: 0 0 104px; }
+.tools { display: flex; justify-content: flex-end; }
+.title { flex: 1; min-width: 0; text-align: center; }
+/* sound and sun/moon buttons. no glass of their own, they just sit on the title bar's */
 .mode {
   width: 52px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; cursor: pointer;
   border-radius: max(10px, calc(var(--r) - 14px)); background: transparent; color: var(--dim);
@@ -139,6 +142,7 @@ a:hover { color: var(--add); }
 .mode svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .mode .moon { fill: currentColor; stroke: none; }
 .mode[data-mode=dark] .moon, .mode[data-mode=light] .sun { display: none; }
+.mode[data-mode=on] .off, .mode[data-mode=off] .on { display: none; }
 
 .term { padding: clamp(10px, 2.4vw, 22px) clamp(16px, 3.4vw, 32px) clamp(18px, 3vw, 30px); cursor: text; }
 
@@ -275,7 +279,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--add); outline-o
 
 @media (max-width: 760px) {
   body { padding: 10px 10px 0; }
-  .bar { top: 6px; margin: 6px; border-radius: calc(var(--r) - 6px); }
+  .bar { top: 6px; margin: 6px; gap: 8px; border-radius: calc(var(--r) - 6px); }
   .fetch { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .art { font-size: 7.2px; justify-self: center; }
   .panel { font-size: 13px; }
@@ -285,6 +289,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--add); outline-o
   .chips { grid-template-columns: repeat(5, minmax(0, 1fr)); border-radius: 28px; }
   .chips button, .thumb { border-radius: 22px; }
   .chips button { font-size: 12px; padding: 0 2px; }
+  .dots, .tools { flex-basis: 88px; }
   .mode { width: 44px; height: 44px; }
   .edge { height: calc(150px + env(safe-area-inset-bottom)); }
   .foot { padding-bottom: calc(140px + env(safe-area-inset-bottom)); }
