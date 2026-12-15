@@ -64,6 +64,8 @@ window.SFX = (() => {
   const MADE = {
     // moving between buttons: a muted, woody tuk with a puff of air
     move: () => { tone({ f: jitter(980, .03), to: 760, d: .055, g: .16, lp: 1800, wet: .3 }); air({ d: .06, g: .012, from: 5000, to: 3000, a: .005 }); },
+    // text printing out: a faint, soft whir of air, like a printer far away. it wobbles a little so it's not a flat hiss
+    print: () => { air({ d: .7, g: .012, from: 2200, to: 3200, a: .08 }); air({ at: .05, d: .6, g: .008, from: 3600, to: 2600, a: .1 }); },
     // picking up the lens on the bottom bar: a little glassy lift of air
     lift: () => air({ d: .14, g: .03, from: 1400, to: 4200, a: .02 }),
     // running a command: two warm rising plucks on a soft upward whoosh

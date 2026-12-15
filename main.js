@@ -610,6 +610,7 @@
     const total = texts.reduce((s, t) => s + t[1].length, 0);
     if (!total) return Promise.resolve();
     for (const [t] of texts) t.data = "";
+    if (total > 80) sfx("print");   // a faint whir under anything longer than a line
     const per = Math.max(2, Math.ceil(total / 42));   // 42 frames, roughly 0.7s
     let i = 0;
     return new Promise((done) => {
@@ -1605,5 +1606,5 @@ void main() {
     t = setTimeout(type, 450);
   });
   // a link like /#about scrolls straight past my face, so it only prints in when you can see it
-  intro().then(() => { if (location.hash.length < 2) printIn(); welcome(); route(); addEventListener("hashchange", route); });
+  intro().then(() => { if (location.hash.length < 2) { printIn(); sfx("fall"); } welcome(); route(); addEventListener("hashchange", route); });
 }
