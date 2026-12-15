@@ -1,5 +1,5 @@
 // my ui sounds. no files yet, every one is made on the spot with web audio, loosely inspired by how
-// console menus sound (soft plucks, a breath of air under them, a warm room). they're placeholders
+// console menus sound (soft plucks in a warm room). they're placeholders
 // till I find a pack I like: drop a file in sfx/ and list it in FILES, and that sound plays the file instead.
 // on by default (browsers still keep them quiet till your first tap). the speaker button or `sound` mutes them, and that sticks.
 window.SFX = (() => {
@@ -40,8 +40,7 @@ window.SFX = (() => {
     if (wet) { const s = ctx.createGain(); s.gain.value = wet; v.connect(s).connect(room); }
     o.start(t); o.stop(t + a + d + .05);
   };
-  // a breath of air: noise through a filter sweeping from one pitch to another. this whoosh under the
-  // notes is most of what makes it sound soft instead of beepy
+  // a burst of filtered noise. only the puzzle pieces use it now, as the click of each edge landing
   const air = ({ at = 0, d = .18, g = .03, from = 2000, to = 6000, a = .04 }) => {
     const t = ctx.currentTime + at, n = ctx.createBufferSource(), b = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * (d + .05)), ctx.sampleRate);
     const data = b.getChannelData(0); for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
@@ -62,14 +61,14 @@ window.SFX = (() => {
   const crush = (steps) => { const ws = ctx.createWaveShaper(), c = new Float32Array(1024); for (let i = 0; i < 1024; i++) c[i] = Math.round((i / 511.5 - 1) * steps) / steps; ws.curve = c; return ws; };
 
   const MADE = {
-    // moving between buttons: a muted, woody tuk with a puff of air
-    move: () => { tone({ f: jitter(980, .03), to: 760, d: .055, g: .16, lp: 1800, wet: .3 }); air({ d: .06, g: .012, from: 5000, to: 3000, a: .005 }); },
-    // running a command: two warm rising plucks on a soft upward whoosh
-    pick: () => { air({ d: .28, g: .035, from: 1500, to: 7000, a: .06 }); pluck(659.3, 0, .11, .45); pluck(987.8, .07, .1, .6); },
+    // moving between buttons: a muted, woody tuk
+    move: () => { tone({ f: jitter(980, .03), to: 760, d: .055, g: .16, lp: 1800, wet: .3 }); },
+    // running a command: two warm rising plucks
+    pick: () => { pluck(659.3, 0, .11, .45); pluck(987.8, .07, .1, .6); },
     // clearing: the same, falling
-    back: () => { air({ d: .22, g: .028, from: 5000, to: 1200, a: .03 }); pluck(880, 0, .09, .3); pluck(587.3, .06, .08, .45); },
-    // typing: a tiny soft tap, barely there
-    key: () => { tone({ f: jitter(1400, .06), to: 1100, d: .025, g: .13, lp: 3200, wet: .12 }); air({ d: .03, g: .02, from: 6000, to: 5000, a: .003 }); },
+    back: () => { pluck(880, 0, .09, .3); pluck(587.3, .06, .08, .45); },
+    // typing: a tiny soft tap
+    key: () => { tone({ f: jitter(1400, .06), to: 1100, d: .025, g: .13, lp: 3200, wet: .12 }); },
     backspace: () => tone({ f: jitter(950, .05), to: 700, d: .035, g: .14, lp: 2400, wet: .12 }),
     // unknown command: two low muted knocks, more "hm" than buzz
     nope: () => { tone({ f: 330, to: 290, type: "triangle", d: .09, g: .16, lp: 900, wet: .25 }); tone({ f: 294, to: 250, type: "triangle", at: .12, d: .13, g: .15, lp: 900, wet: .25 }); },
@@ -83,11 +82,9 @@ window.SFX = (() => {
       o.type = "sawtooth"; o.frequency.setValueAtTime(420, t); o.frequency.exponentialRampToValueAtTime(80, t + .2);
       v.gain.setValueAtTime(.06, t); v.gain.exponentialRampToValueAtTime(.0001, t + .24);
       o.connect(crush(6)).connect(lp).connect(v).connect(out); o.start(t); o.stop(t + .28);
-      air({ d: .12, g: .03, from: 3000, to: 900, a: .01 });
     },
     // found an easter egg: a little trophy moment, a rising run with some shimmer
     egg: () => {
-      air({ d: .7, g: .03, from: 1200, to: 8000, a: .25 });
       [523.3, 659.3, 784, 1046.5].forEach((f, i) => pluck(f, .05 + i * .085, .09, i === 3 ? 1.2 : .5, 3400));
       tone({ f: 2093, at: .32, d: 1.2, g: .025, wet: .9 }); tone({ f: 2093 * 1.004, at: .32, d: 1.2, g: .02, wet: .9 });
     },
@@ -101,7 +98,6 @@ window.SFX = (() => {
         air({ at, d: .018, g: .025, from: 4200, to: 3000, a: .001 });   // the click of the edge hitting
       }
       tone({ f: 190, to: 120, at: .68, d: .2, g: .14, lp: 700, wet: .3 });
-      air({ at: .68, d: .12, g: .02, from: 1800, to: 700, a: .01 });
     },
   };
   // real samples, fetched the first time each one plays
