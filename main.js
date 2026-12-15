@@ -10,7 +10,7 @@
   const prefers = (q) => matchMedia(q).matches;
   const calm = () => prefers("(prefers-reduced-motion: reduce)");
   const solid = () => prefers("(prefers-reduced-transparency: reduce)");
-  const sfx = (name) => window.SFX?.play(name);   // sfx.js. stays quiet unless you've turned sound on
+  const sfx = (name) => window.SFX?.play(name);   // sfx.js. stays quiet if you've muted it
   const afterFrame = (fn) => { let q = 0; return () => { if (!q) q = requestAnimationFrame(() => { q = 0; fn(); }); }; };
 
   // ---------- small DOM helpers (everything goes in as text, never HTML) ----------
@@ -643,7 +643,7 @@
     if (calm()) return exec(c);
     input.value = "";
     for (const ch of c) {
-      input.value += ch;
+      input.value += ch; sfx("key");
       await new Promise((r) => setTimeout(r, 22));
       if (me !== typing) return;
     }
@@ -676,7 +676,7 @@
     }
     else if (e.key === "l" && e.ctrlKey) { e.preventDefault(); clearScreen(); mark(""); sfx("back"); }
   });
-  // only real typing fires this. the buttons and the intro fill the prompt from code, so they stay quiet
+  // real typing. the buttons tick their own keys as they type (see typeAndRun)
   input.addEventListener("input", (e) => e.inputType && sfx(e.inputType.startsWith("delete") ? "backspace" : "key"));
   // click anywhere in the terminal to start typing (but not on links, buttons or while selecting text)
   term.addEventListener("click", (e) => {
@@ -1221,7 +1221,7 @@ void main() {
   };
 
   // ---------- sound ----------
-  // off till you ask. the speaker button and `sound` both flip it, and it remembers
+  // on unless you mute it. the speaker button and `sound` both flip it, and it remembers
   const soundBtn = $("#sound");
   const showSound = () => {
     const on = !!window.SFX?.on;

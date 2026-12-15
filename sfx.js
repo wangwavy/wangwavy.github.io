@@ -1,12 +1,12 @@
 // my ui sounds. no files yet, every one is made on the spot with web audio, loosely inspired by how
 // console menus sound (soft plucks, a breath of air under them, a warm room). they're placeholders
 // till I find a pack I like: drop a file in sfx/ and list it in FILES, and that sound plays the file instead.
-// off by default. the speaker button or `sound` turns them on, and the choice sticks.
+// on by default (browsers still keep them quiet till your first tap). the speaker button or `sound` mutes them, and that sticks.
 window.SFX = (() => {
   const FILES = {};   // like  pick: "sfx/pick.mp3"
   const AC = window.AudioContext || window.webkitAudioContext;
-  let on = false;
-  try { on = localStorage.getItem("sound") === "on"; } catch {}
+  let on = true;
+  try { on = localStorage.getItem("sound") !== "off"; } catch {}
   let ctx, out, room;
   const wake = () => {
     if (ctx || !AC) return;
@@ -69,8 +69,8 @@ window.SFX = (() => {
     // clearing: the same, falling
     back: () => { air({ d: .22, g: .028, from: 5000, to: 1200, a: .03 }); pluck(880, 0, .09, .3); pluck(587.3, .06, .08, .45); },
     // typing: a tiny soft tap, barely there
-    key: () => { tone({ f: jitter(1400, .06), to: 1100, d: .022, g: .05, lp: 3000, wet: .12 }); air({ d: .025, g: .008, from: 6000, to: 5000, a: .003 }); },
-    backspace: () => tone({ f: jitter(950, .05), to: 700, d: .03, g: .055, lp: 2200, wet: .12 }),
+    key: () => { tone({ f: jitter(1400, .06), to: 1100, d: .025, g: .13, lp: 3200, wet: .12 }); air({ d: .03, g: .02, from: 6000, to: 5000, a: .003 }); },
+    backspace: () => tone({ f: jitter(950, .05), to: 700, d: .035, g: .14, lp: 2400, wet: .12 }),
     // unknown command: two low muted knocks, more "hm" than buzz
     nope: () => { tone({ f: 330, to: 290, type: "triangle", d: .09, g: .16, lp: 900, wet: .25 }); tone({ f: 294, to: 250, type: "triangle", at: .12, d: .13, g: .15, lp: 900, wet: .25 }); },
     // switches: two soft ticks, up for on and down for off
@@ -109,7 +109,7 @@ window.SFX = (() => {
   const play = (name) => {
     if (!on || !AC || document.hidden) return;
     const now = performance.now();
-    if (now - (last[name] || 0) < 40) return;   // a burst of the same sound just turns into mush
+    if (now - (last[name] || 0) < 18) return;   // a burst of the same sound just turns into mush
     last[name] = now;
     wake();
     if (ctx.state === "running") return go(name);
