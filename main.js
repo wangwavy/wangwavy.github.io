@@ -1164,7 +1164,7 @@ void main() {
       press.moved = true;
       if (calm()) return;
       if (!P.shown) { jump(nearest(p.x, p.y)); P.s = .9; P.shown = true; }
-      mode = "drag"; thumb.classList.add("lift"); sfx("lift");
+      mode = "drag"; thumb.classList.add("lift");
     }
     if (press.moved && !calm()) { finger = { ...p, cx: e.clientX }; kick(); }
   });
