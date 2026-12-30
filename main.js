@@ -228,10 +228,14 @@
       kv("IDE", S.info.find(([k]) => k === "IDE")?.[1] ?? ""),
       ...S.languages.map(([k, v]) => kv(k, v)),
     ])},
-    // public repos show their About from github. if that won't load, the rest still shows with a note under it
+    // every project shows its repo's About. public ones come straight from github, private ones from
+    // card_stats.json (my github card's nightly update copies them there). desc in data.js is only the backup
     projects: { desc: "things I've built", run: async () => {
-      const repos = await reposNow();
-      const about = (p) => p.desc || repos?.find((r) => r.html_url === p.link)?.description;
+      const [repos, stats] = await Promise.all([reposNow(), statsNow()]);
+      const about = (p) => {
+        const saved = stats?.about?.[p.name.toLowerCase()];
+        return repos?.find((r) => r.html_url === p.link)?.description || (typeof saved === "string" && saved) || p.desc;
+      };
       const rows = S.projects.map((p) => {
         const d = el("div", "proj"), desc = about(p);
         const name = p.link ? link(p.name, p.link, "k") : span(p.name, "k");
@@ -239,7 +243,7 @@
         if (desc) d.append(line(desc, "desc"));
         return d;
       });
-      if (!repos) rows.push(line([["  Some descriptions come from GitHub and didn't load. Run projects again to retry.", "dim"]]));
+      if (!repos && !S.projects.every(about)) rows.push(line([["  Some descriptions come from GitHub and didn't load. Run projects again to retry.", "dim"]]));
       return section("Projects", rows);
     }},
     certs: { desc: "certifications and awards", run: () => [

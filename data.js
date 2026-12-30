@@ -69,7 +69,8 @@ window.SITE = {
 
   // ---- projects, in the order they show ----
   // link is optional. tags show up as [tag] after the name
-  // public repos get their description from the repo's About on GitHub, so edit it there, not here
+  // descriptions come from each repo's About on GitHub, so edit them there, not here.
+  // public ones update right away, private ones with my card's nightly update
   projects: [
     { name: "tiktok-streak", tags: ["Rust", "Chrome CDP", "Docker"],
       link: "https://github.com/wangwavy/tiktok-streak" },
@@ -77,7 +78,7 @@ window.SITE = {
       link: "https://github.com/wangwavy/wangwavy.github.io" },
     { name: "wangwavy", tags: ["Python", "GitHub Actions"],
       link: "https://github.com/wangwavy/wangwavy" },
-    // private ones, so no link and I write the desc here
+    // private ones, so no link. desc is a backup for when their About is empty or won't load
     { name: "KILLCAM", tags: ["Rojo", "Flamework", "rbxts", "Luau"],
       desc: "A bodycam-style tactical shooter on Roblox, in the style of Ready or Not" },
     { name: "GASP", tags: ["Rojo", "Flamework", "rbxts", "Luau"],
