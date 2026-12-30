@@ -70,6 +70,9 @@ window.SITE = {
   // ---- projects, in the order they show ----
   // link is optional. tags show up as [tag] after the name
   projects: [
+    { name: "tiktok-streak", tags: ["Rust", "Chrome CDP", "Docker"],
+      desc: "Keeps my TikTok streaks alive on its own, by sending the daily messages through headless Chrome. A Rust rewrite of Jon2G's TiktokStreakSaver.",
+      link: "https://github.com/wangwavy/tiktok-streak" },
     { name: "wangwavy.github.io", tags: ["HTML", "CSS", "JS"],
       desc: "This site: a portfolio you can type into, like a terminal.",
       link: "https://github.com/wangwavy/wangwavy.github.io" },
