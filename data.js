@@ -80,9 +80,9 @@ window.SITE = {
       link: "https://github.com/wangwavy/wangwavy" },
     // private ones, so no link. desc is a backup for when their About is empty or won't load
     { name: "KILLCAM", tags: ["Rojo", "Flamework", "rbxts", "Luau"],
-      desc: "A bodycam-style tactical shooter on Roblox, in the style of Ready or Not" },
+      desc: '"KILLCAM" on Roblox' },
     { name: "GASP", tags: ["Rojo", "Flamework", "rbxts", "Luau"],
-      desc: "A full port of Unreal Engine 5's Game Animation Sample Project to Roblox, written in TypeScript and Luau" },
+      desc: "Port of UE5's GASP to Roblox" },
   ],
 
   certs: [
