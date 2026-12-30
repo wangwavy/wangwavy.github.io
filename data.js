@@ -69,17 +69,15 @@ window.SITE = {
 
   // ---- projects, in the order they show ----
   // link is optional. tags show up as [tag] after the name
+  // public repos get their description from the repo's About on GitHub, so edit it there, not here
   projects: [
     { name: "tiktok-streak", tags: ["Rust", "Chrome CDP", "Docker"],
-      desc: "Sends daily TikTok streak messages automatically. A Rust rewrite of Jon2G's TiktokStreakSaver.",
       link: "https://github.com/wangwavy/tiktok-streak" },
     { name: "wangwavy.github.io", tags: ["HTML", "CSS", "JS"],
-      desc: "This site: a portfolio you can type into, like a terminal.",
       link: "https://github.com/wangwavy/wangwavy.github.io" },
     { name: "wangwavy", tags: ["Python", "GitHub Actions"],
-      desc: "My GitHub profile README.",
       link: "https://github.com/wangwavy/wangwavy" },
-    // private ones, so no link
+    // private ones, so no link and I write the desc here
     { name: "KILLCAM", tags: ["Rojo", "Flamework", "rbxts", "Luau"],
       desc: "A bodycam-style tactical shooter on Roblox." },
     { name: "GASP", tags: ["Rojo", "Flamework", "rbxts", "Luau"],

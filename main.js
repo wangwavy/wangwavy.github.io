@@ -228,12 +228,20 @@
       kv("IDE", S.info.find(([k]) => k === "IDE")?.[1] ?? ""),
       ...S.languages.map(([k, v]) => kv(k, v)),
     ])},
-    projects: { desc: "things I've built", run: () => section("Projects", S.projects.map((p) => {
-      const d = el("div", "proj");
-      const name = p.link ? link(p.name, p.link, "k") : span(p.name, "k");
-      d.append(line([["~/", "cc"], name, ...p.tags.map((t) => [` [${t}]`, "dim"])]), line(p.desc, "desc"));
-      return d;
-    }))},
+    // public repos show their About from github. if that won't load, the rest still shows with a note under it
+    projects: { desc: "things I've built", run: async () => {
+      const repos = await reposNow();
+      const about = (p) => p.desc || repos?.find((r) => r.html_url === p.link)?.description;
+      const rows = S.projects.map((p) => {
+        const d = el("div", "proj"), desc = about(p);
+        const name = p.link ? link(p.name, p.link, "k") : span(p.name, "k");
+        d.append(line([["~/", "cc"], name, ...p.tags.map((t) => [` [${t}]`, "dim"])]));
+        if (desc) d.append(line(desc, "desc"));
+        return d;
+      });
+      if (!repos) rows.push(line([["  Some descriptions come from GitHub and didn't load. Run projects again to retry.", "dim"]]));
+      return section("Projects", rows);
+    }},
     certs: { desc: "certifications and awards", run: () => [
       ...section("Certifications", S.certs.map(([who, what, when]) => row([span(who, "k w"), span(what)], span(when, "v")))),
       ...CMDS.awards.run(),
@@ -487,12 +495,13 @@
     };
   };
   const statsNow = keep(() => getJSON(S.githubStatsUrl, { cache: "no-store" }).then((g) => (sane(g) ? g : null), () => null));
-  const reposNow = keep(() => getJSON(`https://api.github.com/users/${S.handle}/repos?sort=pushed&per_page=20`,
+  const reposNow = keep(() => getJSON(`https://api.github.com/users/${S.handle}/repos?sort=pushed&per_page=100`,
     { headers: { Accept: "application/vnd.github+json" } })
-    .then((r) => (Array.isArray(r) ? r.filter((x) => !x.fork).slice(0, 5) : null), () => null));
+    .then((r) => (Array.isArray(r) ? r : null), () => null));
   async function githubStats() {
     const n = (x) => Number(x || 0).toLocaleString("en");
-    const [fresh, recent] = await Promise.all([statsNow(), reposNow()]);
+    const [fresh, repos] = await Promise.all([statsNow(), reposNow()]);
+    const recent = repos?.filter((x) => !x.fork).slice(0, 5);
     const live = !!fresh, g = fresh || S.githubSaved;
     const loc = el("span");
     loc.append(span(n(g.additions - g.deletions), "v"), span(" ( "), span(n(g.additions) + "++", "add"),
