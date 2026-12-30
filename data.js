@@ -79,9 +79,9 @@ window.SITE = {
       link: "https://github.com/wangwavy/wangwavy" },
     // private ones, so no link and I write the desc here
     { name: "KILLCAM", tags: ["Rojo", "Flamework", "rbxts", "Luau"],
-      desc: "My bodycam-style tactical shooter on Roblox, in the style of Ready or Not" },
+      desc: "A bodycam-style tactical shooter on Roblox, in the style of Ready or Not" },
     { name: "GASP", tags: ["Rojo", "Flamework", "rbxts", "Luau"],
-      desc: "My full port of Unreal Engine 5's Game Animation Sample Project to Roblox, written in TypeScript and Luau" },
+      desc: "A full port of Unreal Engine 5's Game Animation Sample Project to Roblox, written in TypeScript and Luau" },
   ],
 
   certs: [
